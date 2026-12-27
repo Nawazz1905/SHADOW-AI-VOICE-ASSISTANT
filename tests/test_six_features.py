@@ -335,6 +335,9 @@ def test_lines_of_subtitles(core):  # noqa: F811
     s.language, s.direct = "telugu", 0
     calls = hear(core, {"text": "-", "language": "English"})
     assert line() == "" and "Telugu" in calls[0]["english"]
+    for nothing in ("<noise>", "-.", "[Music]", "(music playing) ...", "No speech detected.", "Music"):
+        assert s._new(nothing) == ""
+    assert s._new("Music is my life.") and s._new("(laughs) Come here.") and s._new("No, don't go.")
 
 
 class Window:
@@ -375,6 +378,34 @@ def test_subtitles_run_and_stop(core, monkeypatch):  # noqa: F811
         await asyncio.gather(core.subtitles.job, return_exceptions=True)
         assert not core.subtitles.on and not core.subtitles.window.alive
     asyncio.run(run())
+
+
+def test_a_limit_for_one_minute_is_only_a_pause(core, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(screen_tools, "Program", Window)
+    core.gateway.require = lambda *a, **k: None
+    core.subtitles.PAUSE = .01
+
+    def listen(stop, chunks, loop, rate):
+        for _ in range(3):
+            loop.call_soon_threadsafe(core.subtitles._put, chunks, np.ones(16000, dtype=np.float32) * .1)
+        while not stop.is_set():
+            time.sleep(.01)
+    core.subtitles._listen = listen
+
+    async def run():
+        hear(core, NoProvider("busy", time.time() + 20, "failed"), {"text": "Back again.", "language": "English"}, NoProvider("daily limit", time.time() + 9999, "capped"))
+        await core.handle("telugu subtitles", "voice", "voice")
+        window = core.subtitles.window
+        await asyncio.wait_for(asyncio.gather(core.subtitles.job, return_exceptions=True), 5)
+        assert {"text": "Back again."} in window.got and any("One moment" in g["text"] for g in window.got) and "speech limit" in core.sent[-1][0]
+    asyncio.run(run())
+
+
+def test_telugu_letters_become_english(core):  # noqa: F811
+    hear(core, {"text": "చేతులు కడుక్కోవాలి", "language": "English"})
+    brain(core, "Wash your hands.")
+    core.subtitles.language = "telugu"
+    assert asyncio.run(core.subtitles.line(np.ones(16000, dtype=np.float32) * .1, 16000)) == "Wash your hands."
 
 
 def test_muted_laptop_has_no_sound_to_read(core, monkeypatch):  # noqa: F811

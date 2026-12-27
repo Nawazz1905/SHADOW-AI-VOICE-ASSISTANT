@@ -936,7 +936,11 @@ async def self_test(changed: Path, content: str) -> tuple[int, str]:
         return await run_process([str(ROOT / ".venv/Scripts/python.exe"), "check.py"], cwd=str(copy), timeout=270,
                                  extra={"SHADOW_MODELS": str(ROOT / "runtime/models"), "PYTHONDONTWRITEBYTECODE": "1"})
     finally:
-        await asyncio.to_thread(shutil.rmtree, copy, True)
+        for _ in range(10):  # a program that was just stopped can hold its folder for a moment
+            await asyncio.to_thread(shutil.rmtree, copy, True)
+            if not copy.exists():
+                break
+            await asyncio.sleep(.5)
 
 
 def _send_text(text: str) -> None:

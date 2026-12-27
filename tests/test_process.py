@@ -27,7 +27,7 @@ def wait_for(check, seconds=30):
 
 
 def test_crash_and_recovery(tmp_path, request):
-    (tmp_path / "settings.json").write_text(json.dumps({"port": 18799}))
+    (tmp_path / "settings.json").write_text(json.dumps({"port": 18799, "limits": {"max_tasks": 2, "min_free_mb": 1, "resume_free_mb": 2}}))
     env_vars = {**os.environ, "SHADOW_DATA": str(tmp_path), "SHADOW_NO_WINDOW": "1"}
     query = lambda sql: sqlite3.connect(tmp_path / "shadow.db", timeout=5).execute(sql).fetchall()
     process, began = start(env_vars)

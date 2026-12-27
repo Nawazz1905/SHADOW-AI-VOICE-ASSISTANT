@@ -75,6 +75,7 @@ Run the tests with `.venv\Scripts\python.exe check.py`.
 - She sends what you say, and what you ask her to look at, to the AI providers you allow. Some free plans may use that data to improve their products.
 - Memories and conversations are stored unencrypted on your laptop.
 - Free models have limits and make mistakes, so replies can be slow or wrong at times. Lessons about automata and parsing traces are checked by the program, other lessons only by a second AI.
+- Subtitles are a rough help, not a transcript. Hindi worked well in tests; Telugu usually gives the meaning but gets some lines wrong.
 - While subtitles are on, short pieces of the laptop's sound go to the speech provider. They stop by themselves after three hours, or after six quiet minutes.
 - Job listings come from the public feeds of [Himalayas](https://himalayas.app) and [Remotive](https://remotive.com).
 - This is a personal project, built for one Windows laptop. It has not been tested on others.
