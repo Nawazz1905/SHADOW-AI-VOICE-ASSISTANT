@@ -27,3 +27,19 @@ def no_real_window_is_moved(monkeypatch):
     from shadow import tools_pc
     for name in ("show_new", "show_app", "browser_to_front"):
         monkeypatch.setattr(tools_pc, name, lambda *a, **k: True)
+
+
+@pytest.fixture(autouse=True)
+def no_job_site_is_asked(monkeypatch):
+    from shadow import jobs
+
+    async def offline(self, web, url, params):
+        raise OSError("no internet in tests")
+    monkeypatch.setattr(jobs.Radar, "_json", offline)
+
+
+@pytest.fixture(autouse=True)
+def tests_do_not_depend_on_free_memory(monkeypatch):
+    """With less than 600 MB free she holds background tasks back, which is right in real life and random here."""
+    from shadow.core import Core
+    monkeypatch.setattr(Core, "capacity", lambda self: (self.settings.get("limits")["max_tasks"], 9))

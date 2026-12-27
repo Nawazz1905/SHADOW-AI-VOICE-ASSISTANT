@@ -81,7 +81,7 @@ class Server:
         core.show_window, core.hide_window = self.show, hide
         self.app = web.Application(middlewares=[self._guard], client_max_size=2_000_000)
         self.app.on_shutdown.append(self._close_sockets)
-        self.app.add_routes([web.get("/", self._page), web.get("/open", self._open), web.get("/hud.js", self._asset), web.get("/hud.css", self._asset), web.get("/board.js", self._asset), web.get("/scene.js", self._asset), web.get("/scene.css", self._asset), web.get("/board.css", self._asset),
+        self.app.add_routes([web.get("/", self._page), web.get("/open", self._open), web.get("/hud.js", self._asset), web.get("/hud.css", self._asset), web.get("/board.js", self._asset), web.get("/scene.js", self._asset), web.get("/scene.css", self._asset), web.get("/stage.js", self._asset), web.get("/stage.css", self._asset), web.get("/board.css", self._asset),
                              web.get("/ws", self._socket), web.post("/api", self._api), web.post("/ipc", self._ipc), web.get("/oauth/google", self._oauth)])
 
     # -- protection --------------------------------------------------------
@@ -173,6 +173,8 @@ class Server:
             self.open_hud()
         elif body["cmd"] == "stop":
             self.stopping.set()
+        elif body["cmd"] == "circle":
+            return web.json_response({"text": await self.core.circle.begin()})
         elif body["cmd"] in ("chat", "wake", "say_stop", "state"):
             try:
                 return web.json_response(await self.command(body["cmd"], body))
@@ -312,6 +314,9 @@ class Server:
 
     def do_clock_do(self, a):
         return self.core.clock.do(a)
+
+    def do_stage(self, a):
+        return self.core.stage.page()
 
     def do_board(self, a):
         return self.core.board.page()

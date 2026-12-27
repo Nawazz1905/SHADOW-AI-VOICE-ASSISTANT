@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 import psutil
 
 from . import board, clock, courier, daily, evening, gym, handy, modes, orders, eyes, laptop, life, planner, popups, selfcare, tools_life, tools_pc, tools_web
-from . import bunny, deadlines, interview, missions, spice, winaudio
+from . import bunny, deadlines, interview, missions, screen_tools, spice, winaudio
 from .actions import ActionEngine, Context, Outcome, Risk, Tool
 from .agents import LOOK, AGENTS, CHANNELS, COMMON, TALK
 from .audit import Audit
@@ -231,6 +231,8 @@ GROUPS = {
     "fitness": ({"log_workout", "workout_history", "log_body", "workout_plan"}, r"work ?out|gym|exercise|sets?\b|reps?\b|\bkgs?\b|kilo|bench|squat|press|weigh|protein|calorie|run\b|fitness|body"),
     "eyes": ({"look_at_thing", "watch_room"}, r"camera|web ?cam|watch|eyes|\bthis\b|\bthese\b|holding|calorie|medicine|ointment|\bye\b|\byeh\b"),
     "look": ({"look_through_camera", "send_screenshot", "send_photo", "look_at_picture", "edit_picture", "who_is_there", "remember_face", "forget_face"}, r"send|face|\bwho\b|kaun|recogni|chehra|remember|forget|picture|image|crop|rotate|resize|outfit|answer|option|question|bhej|pic|photo|room|shot|look|see|screen|camera|show|dekh"),
+    "teach": ({"whiteboard", "circle_and_ask", "look_at_circle", "live_subtitles"}, r"white ?board|teach|draw|diagram|subtitle|caption|translat|circle"),
+    "work": ({"job_radar", "save_skills"}, r"\bjobs?\b|intern|opening|hiring|skills?\b|career"),
     "life": ({"save_person", "calendar_events", "list_jobs"}, r"calendar|meeting|event|schedule|today|tomorrow|week|\bkal\b|job|intern|interview|friend|brother|sister|mother|father|mom|dad|meet|introduc|person"),
 }
 URL = re.compile(r"https?://[^\s<>\"')\]]+")
@@ -293,7 +295,7 @@ class Core:
                                   lambda a, ctx: self.reveal("" if a["panel"] == "hide" else a["panel"], ctx.channel), {"panel": {**S, "enum": [*self.PANELS, "hide"]}}, ("panel",), Risk.LOW, taint_safe=True),
                              Tool("delegate", "Give a specialist agent a background task", self._delegate, goal, ("agent", "goal"), Risk.LOW, taint_safe=True),
                              Tool("request_help", "Ask SHADOW Core to have another specialist do part of the work", self._delegate, goal, ("agent", "goal"), Risk.LOW, taint_safe=True))
-        for module in ("google_tools", "youtube", "vision", "browser", "inbox", "watchtime", "hands", "courier", "modes", "orders", "edith", "laptop", "daily", "eyes", "planner", "life", "extras", "basics", "clock", "handy", "board", "gym", "evening", "bunny", "missions", "interview", "spice", "deadlines"):
+        for module in ("google_tools", "youtube", "vision", "browser", "inbox", "watchtime", "hands", "courier", "modes", "orders", "edith", "laptop", "daily", "eyes", "planner", "life", "extras", "basics", "clock", "handy", "board", "gym", "evening", "bunny", "missions", "interview", "spice", "deadlines", "stage", "screen_tools", "jobs"):
             self.engine.register(*__import__(f"shadow.{module}", fromlist=["build"]).build(self))
         for agent in AGENTS.values():
             self.engine.allow(agent.id, set(agent.tools))
@@ -580,6 +582,11 @@ class Core:
             return "That looks like a PIN or a code, so I did not save it or send it anywhere. If it is something else, add a few words."
         # A Telegram message always comes from a paired owner device; Guest Mode concerns people at the laptop.
         principal = "guest" if principal == "guest" else "owner" if channel == "telegram" else self.principal
+        if self.stage.show and channel != "telegram" and not fed and not self.engine.locked:  # visitors are watching: nothing private, whoever speaks
+            reply = await self.stage.first(text, channel, gate) if principal == "owner" else await self.stage.guest(text)
+            self.memory.add_message(channel, "guest", "user", text)
+            self.memory.add_message(channel, "guest", "assistant", reply)
+            return reply
         if principal == "owner" and not fed:
             if channel == "voice" and self.dictation.on:
                 if gate:
@@ -601,6 +608,10 @@ class Core:
             self.memory.add_message(channel, principal, "user", text, True)
             self.memory.add_message(channel, principal, "assistant", fight, True)
             return fight
+        if principal == "owner" and not fed and not self.engine.locked and (shown := await self.stage.first(text, channel, gate) or await screen_tools.first(self, text, channel, gate) or await self.radar.first(text, channel)):
+            self.memory.add_message(channel, principal, "user", text)
+            self.memory.add_message(channel, principal, "assistant", shown, True, True)
+            return shown
         if principal == "owner" and not fed and not self.engine.locked and (graded := await self.life.answer(text, channel)):
             self.memory.add_message(channel, principal, "user", text)
             self.memory.add_message(channel, principal, "assistant", graded, True, True)
@@ -677,6 +688,10 @@ class Core:
             self.memory.add_message(channel, principal, "assistant", reply)
             return reply
         direct = principal == "owner" and not fed
+        if direct and self.stage.asking(text, channel) and (told := await self.stage.ask(text)):
+            self.memory.add_message(channel, principal, "user", text)
+            self.memory.add_message(channel, principal, "assistant", told, True)
+            return told
         if direct and (seen := await eyes.direct(self, text, channel, gate)):
             self.memory.add_message(channel, principal, "user", text, seen[1])
             self.memory.add_message(channel, principal, "assistant", seen[0], seen[1], seen[1])
@@ -1364,6 +1379,7 @@ class Core:
     def lockdown(self, by: str, reason: str = "") -> None:
         self.engine.lock(by, reason)
         self.db.kv_set("devices_suspended", True)
+        self.stage.clear()
         self._hush()
         self.emit("mode", "lockdown")
 
@@ -1394,6 +1410,7 @@ class Core:
         if not self.auth.has_pin:
             return "Set a PIN in the HUD first; you will need it to leave Guest Mode."
         self.principal = "guest"
+        self.stage.clear()
         self.db.kv_set("guest_mode", True)
         self._hush()
         self.emit("mode", "guest")
@@ -1554,6 +1571,8 @@ class Core:
             await laptop.bring_wifi_back(self)
         except Exception as exc:
             log.warning("Wi-Fi did not come back yet: %s", type(exc).__name__)
+        await self.stage.tick(now)
+        await self.radar.tick(now)
         await self._check_in()
         await self.notice()
         await self.ping(now)

@@ -1,0 +1,31 @@
+/* Whiteboard, showcase and countdown: one page over everything, so nothing private shows through. */
+#teach{position:fixed;inset:0;z-index:40;display:none;grid-template-rows:auto 1fr auto;background:radial-gradient(120% 90% at 50% 0%,#1b0f33,#0b0618 62%,#07030f);color:var(--ink)}
+body:not([data-stage=off]) #teach{display:grid}
+body[data-stage=showcase] #toast{display:none}
+#teach .tophead{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:20px;padding:22px 30px 8px}#teach .tophead .icon{justify-self:end;grid-column:3}
+#teach small{color:var(--dim);font-size:13px}#teach h1{margin:2px 0 0;font:600 22px/1.25 "Segoe UI Variable Display","Segoe UI",sans-serif;text-wrap:balance}
+#teach .dots{display:flex;gap:7px}#teach .dots i{width:9px;height:9px;border-radius:9px;background:rgba(255,255,255,.16);transition:width .4s var(--ease),background .4s}#teach .dots .past{background:rgba(192,132,252,.55)}#teach .dots .now{width:26px;background:var(--two)}
+#teach .view{min-height:0;display:grid;place-items:center;padding:8px 40px;overflow:hidden}
+#teach .drawing{width:100%;height:100%;max-width:1200px;max-height:100%;stroke:none}
+#teach .edge{fill:none;stroke:#a993d6;stroke-width:2.4}#teach .edge.on{stroke:#fcd34d;stroke-width:3.2}
+#teach .tip{overflow:visible}#teach .tip path{fill:#a993d6;stroke:none}#teach .tip.on path{fill:#fcd34d}
+#teach .node .body{fill:#2a1550;stroke:#c084fc;stroke-width:2.4}#teach .node .inner{fill:none;stroke:#c084fc;stroke-width:1.8}#teach .node.leaf .body{fill:#17233f;stroke:#7dd3fc}
+#teach .node.on .body{fill:#5b21b6;stroke:#fcd34d;stroke-width:3.4}#teach .node.on .inner{stroke:#fcd34d}
+#teach .drawing text{fill:#fff;font:600 17px "Segoe UI","Nirmala UI",sans-serif;text-anchor:middle}#teach .drawing .elabel{fill:#e9d5ff;font-size:17px;paint-order:stroke;stroke:#0f0820;stroke-width:6px;stroke-linejoin:round}#teach .drawing .elabel.on{fill:#fde68a}
+#teach .tablebox{max-width:min(1100px,100%);max-height:100%;overflow:auto;scrollbar-width:thin;scrollbar-color:#6d4bb0 transparent;border-radius:14px;border:1px solid var(--edge);background:rgba(255,255,255,.03)}
+#teach table{border-collapse:collapse;font:500 19px/1.4 "Cascadia Mono","Consolas",monospace}#teach th,#teach td{padding:7px 26px;text-align:left;border-bottom:1px solid rgba(192,132,252,.14)}#teach th{position:sticky;top:0;background:#24123f;font:600 15px "Segoe UI",sans-serif;color:#e0ccff}#teach tr:last-child td{border-bottom:0}#teach tbody .new{background:rgba(168,85,247,.2)}#teach tbody .on{background:rgba(252,211,77,.14)}
+#teach .lines{display:grid;gap:12px;max-width:1000px}#teach .lines p{margin:0;color:var(--ink);font-weight:400;font-size:25px;line-height:1.4;text-wrap:pretty}#teach .lines .on{color:#fde68a}#teach .lines.big p{font-size:29px}#teach .lines.big .on{font:600 58px/1.1 "Segoe UI Variable Display","Segoe UI",sans-serif;color:#fff}
+#teach .foot{display:grid;justify-items:center;gap:16px;padding:12px 30px 28px}#teach .saying{margin:0;max-width:900px;min-height:3em;max-height:24vh;overflow:auto;text-align:center;font-size:19px;line-height:1.5;color:#e6dbfb;text-wrap:pretty}
+#teach .keys{display:flex;gap:10px;width:min(760px,100%)}#teach .keys form{flex:1}#teach .keys input{width:100%;height:42px;border-radius:12px;border:1px solid var(--edge);background:rgba(255,255,255,.06);color:var(--ink);padding:0 16px;font:inherit}#teach .keys input::placeholder{color:#ab9bcb}#teach .next{background:var(--three);border-color:transparent}
+#teach.busy .keys{opacity:.6}
+#teach .wait{display:grid;justify-items:center;gap:20px;color:var(--dim)}#teach .wait i{width:46px;height:46px;border-radius:50%;border:3px solid rgba(192,132,252,.25);border-top-color:var(--two);animation:turn 1s linear infinite}
+@keyframes turn{to{transform:rotate(1turn)}}
+@keyframes sketch{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}@keyframes pop{from{opacity:0;transform:scale(.6)}}@keyframes rise{from{opacity:0;transform:translateY(10px)}}@keyframes seen{from{opacity:0}}
+#teach .edge.new{stroke-dasharray:1;animation:sketch .8s var(--ease) .25s backwards}#teach .node.new{transform-box:fill-box;transform-origin:center;animation:pop .5s var(--ease) backwards}#teach .elabel.new{animation:seen .5s .7s backwards}#teach .lines .new,#teach tbody .new{animation:rise .5s var(--ease) backwards}
+#teach[data-kind=countdown]{grid-template-rows:1fr;background:radial-gradient(130% 100% at 50% 100%,#3b1470,#150a2b 55%,#07030f)}
+#teach canvas{position:absolute;inset:0;width:100%;height:100%}#teach .middle{position:relative;place-self:center;text-align:center;pointer-events:none}#teach .leave{position:absolute;top:22px;right:26px}
+#teach .until{margin:0;font:500 clamp(22px,3vw,40px) "Segoe UI Variable Display","Segoe UI",sans-serif;color:#eadcff}#teach .digits b{display:block;font:600 clamp(70px,15vw,220px)/1.05 "Segoe UI Variable Display","Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:#fff;text-shadow:0 0 60px rgba(168,85,247,.8)}
+#teach .final b{font-size:min(60vh,44vw);animation:pop .45s var(--ease)}#teach .year b{animation:pop .9s var(--ease)}
+#teach .recap{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:8px;font-size:clamp(17px,1.7vw,25px);color:#efe4ff}#teach .recap li{animation:rise .8s var(--ease) backwards}
+@media(max-width:760px){#teach .tophead{grid-template-columns:1fr auto;padding:16px}#teach .tophead .icon{grid-column:2;grid-row:1}#teach .dots{grid-column:1/-1}#teach .view{padding:6px 12px}#teach .lines p{font-size:20px}#teach table{font-size:15px}#teach th,#teach td{padding:7px 12px}#teach .foot{padding:10px 14px 16px}}
+@media(prefers-reduced-motion:reduce){#teach .new,#teach .final b,#teach .year b,#teach .recap li{animation:none}}

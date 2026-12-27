@@ -804,6 +804,7 @@ class Voice:
                 paused.stop()
             await self.speak(f"I heard you, but I can't understand speech right now: {exc.reason}.")
             return "ok"
+        showing = bool(getattr(getattr(self.core, "stage", None), "show", None))  # visitors may talk to her in the showcase
         if mine:
             self._sure, self._other = time.monotonic(), -1e9
         elif mine is False:
@@ -824,16 +825,16 @@ class Voice:
             self.core.emit("core", "speaking")
             await self._until(paused)
             return "answered"
-        if mine is False and not later and not paused and self.core.settings.get("voice.owner_only", True) and getattr(self.core, "principal", "owner") == "owner" and (self.likeness < STRANGER or self.likeness < NEARBY and hasattr(self.core, "is_order") and not self.core.is_order(mend(CALLED.sub("", text)))):
+        if mine is False and not showing and not later and not paused and self.core.settings.get("voice.owner_only", True) and getattr(self.core, "principal", "owner") == "owner" and (self.likeness < STRANGER or self.likeness < NEARBY and hasattr(self.core, "is_order") and not self.core.is_order(mend(CALLED.sub("", text)))):
             log.warning("ignored a voice that is clearly not the owner's (%.2f)", self.likeness)
             return "ok"
-        if later and mine is False and self.core.settings.get("voice.owner_only", True):
+        if later and mine is False and not showing and self.core.settings.get("voice.owner_only", True):
             log.warning("not taken as the owner (%.2f)", self.likeness)
             if text and not paused:
                 await self._closer()
             return "answered"  # somebody else is talking nearby; keep waiting for the owner
         principal = "guest" if mine is False and self.core.settings.get("voice.owner_only", True) else getattr(self.core, "principal", "owner")
-        if principal == "guest" and getattr(self.core, "principal", "owner") == "owner" and hasattr(self.core, "ask_phone") and self.core.is_order(mend(CALLED.sub("", text))):
+        if principal == "guest" and not showing and getattr(self.core, "principal", "owner") == "owner" and hasattr(self.core, "ask_phone") and self.core.is_order(mend(CALLED.sub("", text))):
             if self.core.can_ask_phone():
                 await self.speak("I'm not sure that's your voice, so I sent a quick yes or no to your phone.")
                 if await self.core.ask_phone(mend(CALLED.sub("", text))):
@@ -841,7 +842,7 @@ class Voice:
                 else:
                     await self.speak("Okay, I'm leaving that one.")
                     return "answered"
-        if principal == "guest" and getattr(self.core, "principal", "owner") == "owner" and text and not paused and await self._closer():
+        if principal == "guest" and not showing and getattr(self.core, "principal", "owner") == "owner" and text and not paused and await self._closer():
             return "answered"
         if paused:
             paused.stop()
@@ -953,7 +954,9 @@ class Voice:
         return True
 
     def _stranger(self, samples: np.ndarray) -> bool:
-        """Clearly somebody else. False when in doubt, or when no voice is enrolled."""
+        """Clearly somebody else. False when in doubt, when no voice is enrolled, or while she shows herself to visitors."""
+        if getattr(getattr(self.core, "stage", None), "show", None):
+            return False
         if not self.owner or not self.owner.enrolled or not self.core.settings.get("voice.owner_only", True):
             return False
         same, value = self.owner.score(samples)

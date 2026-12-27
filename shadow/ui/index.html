@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SHADOW</title><link rel="stylesheet" href="/hud.css"><link rel="stylesheet" href="/board.css"><link rel="stylesheet" href="/scene.css">
+<title>SHADOW</title><link rel="stylesheet" href="/hud.css"><link rel="stylesheet" href="/board.css"><link rel="stylesheet" href="/scene.css"><link rel="stylesheet" href="/stage.css">
 </head>
-<body data-mode="base" data-panel="off" data-board="off">
+<body data-mode="base" data-panel="off" data-board="off" data-stage="off">
 <div class="sky" aria-hidden="true"><i></i><i></i><i></i></div>
 <header>
   <div class="brand">SHADOW</div>
@@ -29,9 +29,11 @@
   <aside id="bside"><div class="bbrand"><i></i><div>Shadow<small>Planner</small></div></div><nav id="bnav" aria-label="Pages"></nav><button id="bclose" class="end"><i><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></i>Hide</button></aside>
   <main id="bmain"></main>
 </section>
+<section id="teach" aria-label="Whiteboard" inert></section>
 <div id="toast" role="alert"></div>
 <script src="/scene.js"></script>
 <script src="/board.js"></script>
 <script src="/hud.js"></script>
+<script src="/stage.js"></script>
 </body>
 </html>

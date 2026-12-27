@@ -112,12 +112,13 @@ class Widget:
         root.bind("<ButtonRelease-1>", self.release)
         root.bind("<Button-3>", lambda e: self.menu.tk_popup(e.x_root, e.y_root))
         self.menu = tk.Menu(root, tearoff=0, bg="#150a26", fg="#eadcff", activebackground="#7c3aed", activeforeground="white", bd=0, font=("Segoe UI", 10))
-        for label, action in (("Open SHADOW", lambda: self.send("open")), ("Quick message", self.quick), ("Wake word on or off", lambda: self.send("wake")),
+        for label, action in (("Open SHADOW", lambda: self.send("open")), ("Quick message", self.quick), ("Circle and ask (Ctrl+Alt+A)", lambda: self.send("circle")), ("Wake word on or off", lambda: self.send("wake")),
                               ("Stop speaking", lambda: self.send("say_stop")), ("Quit SHADOW", lambda: self.send("stop"))):
             self.menu.add_command(label=label, command=action)
         root.update()
         self.layer = Layer(int(root.frame(), 16), self.size)
         threading.Thread(target=self.watch, daemon=True).start()
+        threading.Thread(target=self.hotkey, daemon=True).start()
         self.draw()
 
     def call(self, cmd: str, **data):
@@ -146,6 +147,15 @@ class Widget:
                     if subprocess.run(["schtasks", "/run", "/tn", "SHADOW"], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW).returncode == 0:
                         os._exit(0)  # the new one brings its own orb
             time.sleep(4)
+
+    def hotkey(self) -> None:
+        """Ctrl+Alt+A anywhere: draw a box and ask. Windows sends only this one combination here; no other key is seen."""
+        user, message = ctypes.windll.user32, wintypes.MSG()
+        if not user.RegisterHotKey(None, 1, 0x4003, 0x41):  # Ctrl, Alt, no repeat
+            return  # another program has it; the menu and her voice still work
+        while user.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
+            if message.message == 0x0312:
+                self.send("circle")
 
     def press(self, event) -> None:
         self.start, self.moved = (event.x, event.y), False

@@ -7,6 +7,11 @@ Shadow is a voice-first personal AI assistant for Windows that talks like a frie
 - **Talks.** Say "Shadow", then speak normally. You can interrupt her. Speak any language, she answers in English; in text she answers in English or Hinglish, like you.
 - **Uses the laptop.** Opens and closes apps, tabs and sites, controls volume, brightness and windows, clicks and types on request, and explains what is on your screen.
 - **Plays music.** One song, a mix, or your own playlist, and she checks that sound really comes out.
+- **Teaches on a whiteboard.** "Teach me this" turns a topic, or the question on your screen, into a drawn lesson: automata, parsing tables, trees. Say "next", "go back" or "why?".
+- **Circle and ask.** Press Ctrl+Alt+A, draw a box around anything on the screen and ask about it. Only that part is looked at.
+- **Live subtitles.** "Turn on subtitles" puts English text over a video in another language, a few seconds behind. It uses the laptop's sound, never the microphone.
+- **Job radar.** Each morning she sends new internships and first jobs that fit your skills, with a short reason. She never applies for you.
+- **Showcase mode.** She introduces herself to visitors, shows how she works and answers questions, while everything private stays hidden.
 - **Runs your day.** Planner, reminders, timers, event calendar, assignments, workouts, water, spending, habits and flashcards.
 - **Works from your phone.** Through your own private Telegram bot: ask questions, get screenshots, send orders, approve requests.
 - **Remembers.** Facts you mention stay in a local database that you can read and delete.
@@ -30,6 +35,19 @@ Voice   Telegram   HUD / floating core
 - **Honest by design.** The program checks what was really done before she may say that it was done.
 - **Local first.** The app listens only on `127.0.0.1`. API keys are encrypted with Windows DPAPI.
 - **Safe by default.** Your own direct order counts as the approval. What she wants to do by herself, or after reading outside content, needs your yes. Text from web pages and files is never treated as an order.
+
+## Things to say
+
+| Say | What happens |
+|---|---|
+| "Teach me shift reduce parsing" | A lesson on the whiteboard, step by step |
+| "Teach me this" | The same for the question on your screen |
+| "Let me circle something" or Ctrl+Alt+A | Draw a box, then type or say your question |
+| "Telugu subtitles" / "stop subtitles" | Live English subtitles; naming the language helps |
+| "My skills are Python and Java", "find jobs for me" | Openings that fit, with links |
+| "Start showcase" / "stop showcase" | She presents herself, private things hidden |
+| "Test the New Year countdown" | A preview; the real one starts at 11:50 PM on 31 December |
+| "Play my workout playlist", "wake me at 7", "open my calendar" | Everyday orders |
 
 More in [Architecture](docs/ARCHITECTURE.md) and the [threat model](docs/THREAT_MODEL.md).
 
@@ -56,7 +74,9 @@ Run the tests with `.venv\Scripts\python.exe check.py`.
 
 - She sends what you say, and what you ask her to look at, to the AI providers you allow. Some free plans may use that data to improve their products.
 - Memories and conversations are stored unencrypted on your laptop.
-- Free models have limits and make mistakes, so replies can be slow or wrong at times.
+- Free models have limits and make mistakes, so replies can be slow or wrong at times. Lessons about automata and parsing traces are checked by the program, other lessons only by a second AI.
+- While subtitles are on, short pieces of the laptop's sound go to the speech provider. They stop by themselves after three hours, or after six quiet minutes.
+- Job listings come from the public feeds of [Himalayas](https://himalayas.app) and [Remotive](https://remotive.com).
 - This is a personal project, built for one Windows laptop. It has not been tested on others.
 
 ## Credits

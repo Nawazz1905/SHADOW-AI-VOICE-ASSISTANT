@@ -203,6 +203,8 @@ def build(core) -> list[Tool]:
                 log.info("the page text could not be read")
         if ctx.channel == "telegram" and not ctx.task_id:
             await phone().deliver("screen.jpg", _jpeg(image), True)  # they are not at the laptop, so show it as well
+        if a.get("copy"):  # for the whiteboard: only what is there, exactly
+            return await ask(core, image, "Copy out completely and exactly the question, grammar, table, text, code or solution in the middle of attention on this screen, symbol by symbol, without menus and buttons. Only copy, solve nothing.", ctx.agent, side=2000, tokens=2500) + (f"\n\nText of the page:\n{redact(page)[:5000]}" if page else "")
         if a.get("teach"):
             return await teach(image, redact(page), a["question"], ctx.agent)
         return await ask(core, image, question, ctx.agent, side=2000)  # small text on a screen must stay readable
@@ -255,7 +257,7 @@ def build(core) -> list[Tool]:
         Tool("edit_picture", "Change the last picture the owner sent and send it back", edit, {"change": {**S, "enum": ["rotate", "resize", "square", "black_and_white", "brighter", "enhance", "blur", "scan", "pdf"]},
              "amount": {"type": "integer", "description": "degrees clockwise, longest side in pixels, percent brighter or blur strength"}}, ("change",), private=True, interactive=True, to_owner=True, timeout=200),
         Tool("send_file", "Send a file from an allowed folder to the owner's phone; find its full path first", send_file, {"path": S}, ("path",), private=True, interactive=True, to_owner=True, timeout=200),
-        Tool("look_at_screen", "Look at the owner's laptop screen now and answer a question about it, when the owner asks; also how far another program such as Claude is; to send the picture itself use send_screenshot", screen, {"question": S, "window": {**S, "description": "only to look at one program that may be behind others, such as claude"}, "teach": {"type": "boolean", "description": "true to explain or solve a study question that is on the screen, step by step"}}, ("question",), private=True, untrusted=True, interactive=True, to_owner=True, timeout=110),
+        Tool("look_at_screen", "Look at the owner's laptop screen now and answer a question about it, when the owner asks; also how far another program such as Claude is; to send the picture itself use send_screenshot", screen, {"question": S, "window": {**S, "description": "only to look at one program that may be behind others, such as claude"}, "teach": {"type": "boolean", "description": "true to explain or solve a study question that is on the screen, step by step"}, "copy": {"type": "boolean", "description": "true to only copy its text"}}, ("question",), private=True, untrusted=True, interactive=True, to_owner=True, timeout=110),
         Tool("look_through_camera", "Take one camera picture and answer a question about it, when the owner asks", camera, {"question": S}, ("question",), private=True, untrusted=True, interactive=True, sensitive=True, timeout=60),
         Tool("who_is_there", "Take one camera picture and say which remembered people are in it", who, {}, private=True, interactive=True, sensitive=True, timeout=60),
         Tool("remember_face", "Remember the face of the owner, or of somebody who agreed to it", remember_face, {"name": S, "from": {**S, "enum": ["camera", "last_picture"]}}, ("name", "from"), Risk.ASK, preview=face_preview, sensitive=True, always_pin=True, timeout=60),

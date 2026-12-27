@@ -361,10 +361,12 @@ function connect() {
   ws.onmessage = e => { const { kind, data } = JSON.parse(e.data);
     if (kind === "camera") { if (data) toast("Camera is on: taking one picture."); } else if (kind === "core") { coreMode = data; $("corestate").textContent = labels[data] ?? data; $("hush").hidden = data !== "speaking"; } else if (kind === "level") { level = Math.min(1, data * 3); $("hush").hidden = false; } else if (kind === "mic") { $("heard").classList.add("on"); $("heard").firstChild.style.width = data * 100 + "%"; clearTimeout(quiet); quiet = setTimeout(() => $("heard").classList.remove("on"), 1500); if (coreMode === "hearing") level = Math.max(level, data * .6); }
     else if (kind === "panel") { if (!must()) reveal(data); }
+    else if (kind === "stage") Stage.load();
     else if (kind === "bunny") { if (boardPage === "calendar") { drawMonth(slots.BoardMonth); Scene.joy(); } }
     else if (kind === "delta") grow(data);
     else if (kind === "transcript") { drop(); say("user", data); } else if (kind === "reply") settle(data); else if (kind === "notice") { say("note", data.text); if (data.urgent) toast(data.text); refreshSoon(); }
     else if (kind !== "telemetry") refreshSoon(); };
+  ws.onopen = () => Stage.load();
   ws.onclose = () => setTimeout(connect, 3000);
 }
 $("eye").onclick = async () => { toast(await api("eyes", { on: false })); refresh(true); };
