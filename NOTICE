@@ -1,0 +1,7 @@
+SHADOW
+Parts of shadow/security.py (injection patterns, private-network table) are adapted from
+OpenJarvis, https://github.com/open-jarvis/OpenJarvis, commit 7a012ddb75e1,
+Copyright Open Jarvis Contributors, licensed under the Apache License 2.0
+(see licenses/OpenJarvis-LICENSE.txt). Changes: patterns extended and merged into one module.
+
+Voice: Jenny (Dioco), https://github.com/dioco-group/jenny-tts-dataset, as the Piper model en_GB-jenny_dioco-medium. Used for SHADOW's own speech, not for videos.
