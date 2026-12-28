@@ -367,6 +367,8 @@ def build(core) -> list[Tool]:
             raise ValueError("this chat is the owner's Telegram already: write the thing itself as your answer")
         if not (text := (a.get("text") or "").strip()):
             raise ValueError("give the whole text")
+        if re.search(r"(?i)\bplaylist\b", text) and (re.search(r"(?i):|\bhere", text) and "http" not in text or re.search(r"(?i)https?://(?!(?:[\w-]+\.)*(?:youtube\.com|youtu\.be|spotify\.com)/\S*[\w-]{8})", text)):
+            raise ValueError("names of songs or an invented link are no playlist. Call make_playlist first (more_tools, group watch, if you do not see it), it gives a link that opens on the phone and can send it")
         await to_phone(core, text[:3500])
         return "It arrived on the owner's Telegram."
 

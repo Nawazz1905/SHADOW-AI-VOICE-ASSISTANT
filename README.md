@@ -10,7 +10,7 @@ Shadow is a voice-first personal AI assistant for Windows that talks like a frie
 - **Teaches on a whiteboard.** "Teach me this" turns a topic, or the question on your screen, into a drawn lesson: automata, parsing tables, trees. Say "next", "go back" or "why?".
 - **Circle and ask.** Press Ctrl+Alt+A, draw a box around anything on the screen and ask about it. Only that part is looked at.
 - **Live subtitles.** "Turn on subtitles" puts English text over a video in another language, a few seconds behind. It uses the laptop's sound, never the microphone.
-- **Job radar.** Each morning she sends new internships and first jobs that fit your skills, with a short reason. She never applies for you.
+- **Job radar.** Each morning she sends new internships and first jobs that fit your skills, with a short reason. She can tailor your resume to an opening without inventing anything, and interview you for it. She never applies for you.
 - **Showcase mode.** She introduces herself to visitors, shows how she works and answers questions, while everything private stays hidden.
 - **Runs your day.** Planner, reminders, timers, event calendar, assignments, workouts, water, spending, habits and flashcards.
 - **Works from your phone.** Through your own private Telegram bot: ask questions, get screenshots, send orders, approve requests.
@@ -45,6 +45,9 @@ Voice   Telegram   HUD / floating core
 | "Let me circle something" or Ctrl+Alt+A | Draw a box, then type or say your question |
 | "Telugu subtitles" / "stop subtitles" | Live English subtitles; naming the language helps |
 | "My skills are Python and Java", "find jobs for me" | Openings that fit, with links |
+| "Tailor my resume for job one" | A Word file made only from facts in the resume you sent her, plus what is missing |
+| "Interview me for job one" | A practice interview with scores |
+| "Send me a chill playlist" | A YouTube playlist link on your phone |
 | "Start showcase" / "stop showcase" | She presents herself, private things hidden |
 | "Test the New Year countdown" | A preview; the real one starts at 11:50 PM on 31 December |
 | "Play my workout playlist", "wake me at 7", "open my calendar" | Everyday orders |

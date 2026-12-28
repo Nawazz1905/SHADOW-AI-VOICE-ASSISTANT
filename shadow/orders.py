@@ -293,12 +293,12 @@ async def windows(core, text: str, channel: str) -> str | None:
         me = bool(m["me"] or m["me2"])
         if me and core.show_window:
             await asyncio.to_thread(core.show_window)
-            await asyncio.sleep(0.6)
+            await window_up()
         handle, program, title = await asyncio.to_thread(core.hands.front)
         if not me and handle and title in ("", "Program Manager") and core.show_window:  # only the desktop is in front: they mean her
             me = True
             await asyncio.to_thread(core.show_window)
-            await asyncio.sleep(1)
+            await window_up()
         if not me and not handle:
             return "The laptop is locked, so I can't do that."
         if not me and "youtube" in title.lower():
@@ -458,9 +458,67 @@ def unlock(core) -> str:
             "Songs, volume, reminders, files and questions work even while it's locked.")
 
 
+# "Use my mobile phone, so send it": the playlist from a moment ago.
+SEND_LIST = re.compile(r"(?i)(?!\W*(?:did|do|does|have|has|why|how|what|was|is|where)\b)(?!.*\b(?:playlist|songs?|it|that) ?\?)(?!.*\b(?:don'?t|not send|to (?!me\b|my\b)\w+ on)\b)(?=.*\b(?:send|text|share|resend)(?: me)? (?:it|that|(?:the|that|my) (?:playlist|songs|link))\b)(?=.*\b(?:phone|mobile|telegram|tg|playlist|songs|link)\b).*", re.S)
+
+
+# "Send me a chill playlist" while they are away from the laptop, and "it should be more like feel good songs" after it.
+WANT_LIST = re.compile(r"(?i)(?!.*\b(?:don'?t|when|if|remind|by|from|lectures?|videos?|youtube\.com|https?)\b)(?=.*\b(?:send|text|bhej\w*)(?: me)? (?:a |an |some |one |another |the )?(?:[\w-]+ ){0,5}?playlist\b).*", re.S)
+MORE_LIKE = re.compile(r"(?i)(?!\W*(?:did|do|does|have|has|why|how|what|was|is|where)\b)(?!.*\b(?:playlist|songs?|it|that) ?\?)(?=.*\b(?:should be|something like|more like|like|instead|make it|rather)\b)(?=.*\b(?:songs?|music|playlist|vibe|mood)\b).*", re.S)
+MOODS = {"feel good": r"feel.?good|happy|cheerful|good mood", "fun": r"funn?y?|crazy|masti", "chill": r"chill\w*|calm|relax\w*|soft|lo-?fi|slow", "sad": r"sad|broken|breakup", "party": r"party|dance", "workout": r"gym|workout|hype|pump\w*", "romantic": r"romantic|love", "road trip": r"road ?trip|driv\w+|travel", "devotional": r"devotional|bhajan"}
+
+
+async def make_list(core, text: str, channel: str, gate=None) -> str:
+    made = core.db.kv_get("playlist_last", {}) or {}
+    again = time.time() - made.get("ts", 0) < 300 and MORE_LIKE.fullmatch(text)
+    moods = [m for m, words in MOODS.items() if re.search(rf"\b(?:{words})\b", text, re.I)]
+    if len(text) > 260 or not WANT_LIST.fullmatch(text) and not (again and moods) or re.search(r"(?i)\bto (?!me\b|my\b|listen|play|the\b|a\b)\w+", text):
+        return ""
+    taste = " ".join(m["content"] for m in core.memory.list() if re.search(r"(?i)song|music|playlist", f"{m['title']} {m['content']}")).lower()
+    langs = [w for w in LANGS if re.search(rf"\b{w}\b", text, re.I)] or [w for w in LANGS if re.search(rf"\b{w}\b", taste)][:3] or [""]
+    if gate:
+        await gate("watch_time")
+    out = await core.engine.request("make_playlist", {"searches": [" ".join(f"{lang} {mood} songs".split()) for lang in langs for mood in (moods[:2] or ["hit"])][:6]}, Context("core", "owner", channel, said=text))
+    if out.status != "done":
+        return "YouTube isn't giving me songs right now. Ask me again in a minute."
+    made = core.db.kv_get("playlist_last", {})
+    what = f"{' and '.join(moods[:2])} playlist" if moods else "playlist"
+    if channel == "telegram":
+        return f"Your {what}, {made['n']} songs:\n{made['link']}"
+    if "already on their Telegram" in out.text:
+        return f"Your {what} is on your phone, in Telegram. {made['n']} songs, tap the link and it plays there."
+    return f"I made the {what}, but it didn't reach your phone. Say send me the playlist and I try again."
+
+
+async def send_list(core, text: str, channel: str) -> str:
+    made = core.db.kv_get("playlist_last", {}) or {}
+    if len(text) > 200 or not SEND_LIST.fullmatch(text) or time.time() - made.get("ts", 0) > 900:
+        return ""
+    told = f"Your playlist, {made['n']} songs:\n{made['link']}"
+    if channel == "telegram":
+        return told
+    out = await core.engine.request("text_me", {"text": told}, Context("core", "owner", channel, said=text))
+    return "The playlist is on your phone, in Telegram. Tap the link and it plays there." if out.status == "done" else f"I couldn't send it: {out.text}"
+
+
+async def window_up(seconds: float = 6) -> bool:
+    """Her own window needs a moment, and longer the first time; until then its title is only an address."""
+    from .tools_pc import _windows
+    for _ in range(int(seconds / .2)):
+        await asyncio.sleep(.2)
+        if any(t == "SHADOW" for _, t in await asyncio.to_thread(_windows)):
+            await asyncio.sleep(.3)
+            return True
+    return False
+
+
 async def direct(core, text: str, channel: str, gate=None) -> str | None:
     if done := await windows(core, text, channel):
         return done
+    if sent := await send_list(core, text, channel):
+        return sent
+    if made := await make_list(core, text, channel, gate):
+        return made
     if UNLOCK.fullmatch(text):
         return await asyncio.to_thread(unlock, core)
     if told := core.reminders.retime(text):

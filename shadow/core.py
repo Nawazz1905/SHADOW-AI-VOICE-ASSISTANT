@@ -93,8 +93,10 @@ GOODNIGHT = re.compile(r"(?i)\b(good ?night|gn|shubh ?ratri|so(ne)? (ja|jaa) ?(r
 # "Opening it now", "I'll type whatever you say": words that need a deed behind them.
 DOING = re.compile(r"(?i)^\W*(?:(?:okay|ok|sure|alright|got it|sorry|yeah|yes|done)\W+)*(?:(?:let me|i'?ll|i will|i'?m)\s+(?:now |just |try to )?(?:open|clos|launch|play|start|typ|press|click)(?:e|ing)?\b|(?:opening|closing|launching|playing|starting|typing)\b.{0,40}\b(?:now|for you|right away|again)\b)")
 # "Okay, deleted." or "got it, fixed now" with no deed behind it.
-SAYS_DONE = re.compile(r"(?i)(?:^|[.!,;:\u2013\u2014-])\s*(?:(?:okay|ok|got it|sure|yes|alright|all|it'?s|i(?:'ve| have)?|just)[, ]+)*(?:fixed|deleted|corrected|updated|saved|typed|removed|cleared|erased)(?: (?:it|that|them|this))?(?: (?:now|already|for you))*\s*(?:[.!,]|$)")
+SAYS_DONE = re.compile(r"(?i)(?:^|[.!?]\s)\W*(?:(?:okay|ok|got it|sure|yes|alright|all|just|i(?:'ve| have)?)[, ]+)*(?:marked|ticked|logged|recorded)\s+(?:it|that|them|those|both|all|everything|your|the)\b|\bleave (?:it|that|this) (?:to|with) me\b|(?:^|[.!,;:\u2013\u2014-])\s*(?:(?:okay|ok|got it|sure|yes|alright|all|it'?s|i(?:'ve| have)?|just)[, ]+)*(?:fixed|deleted|corrected|updated|saved|typed|removed|cleared|erased)(?: (?:it|that|them|this))?(?: (?:now|already|for you))*\s*(?:[.!,]|$)")
 KNOW_ME = re.compile(r"(?i)\b(?:what|which|how much|kya)\b.{0,30}\b(?:you|tum)\b.{0,12}\b(?:know|remember|saved?|jaant[ei])\b.{0,12}\b(?:about me|me|my ?self|mere|mujhe)\b|\bdo you know (?:about me|who i am|my (?:name|birthday|age))|\b(?:who am i|when(?:'s| is) my birthday|what(?:'s| is) my (?:name|age|religion|favou?rite \w+)|how old am i|tell me about my ?self)\b")
+# "Tomorrow remind me that I should, I don't know": there is nothing to remind of yet.
+REMIND_WHAT = re.compile(r"(?i)(?=.*\bremind me\b)(?:(?!\bremind me\b).)*\bremind me\b(?: (?:tomorrow|today|tonight|later|that|to|about|of|i|should|have|need|must|uh|um|like|hmm)\b\W*)*\W*(?:(?:i (?:don'?t|do not) know|idk|i forgot|never ?mind|what was it|leave it)\W*)?")
 SAVE_IT = re.compile(r"(?i)\W*(?:(?:yes|yeah|ok|okay|please|shadow|haan)\W+)*(?:save|remember|note) (?:it|this|that)(?: down)?(?:[.,!]?\s+(?:and |then )*(?P<rest>(?:open|close|play|set|show)\b.+))?\W*")
 YOU_DID = re.compile(r"(?i)\W*(?:(?:no|nope|but|yes|yeah|shadow|hey)\W+)*(?:you did|did you(?: really| actually)?|you have|have you|you) (?P<verb>open|close|play|minimi[sz]e)(?:e?d)? (?:the |my )?(?P<what>[\w .]{2,30}?)(?: (?:just now|already|before|though|right|for me|or not))?\W*")
 DUE_ME = re.compile(r"(?i)\W*(?:(?:hey|ok|okay|shadow|so|and)\W+)*(?:what|which)(?:'?s| is| are| all)?(?: the)?(?: things?| stuff)?(?: are| is)? (?:waiting|queued|pending|left)(?: up)?(?: for me)?(?: today| now)?\W*")
@@ -132,7 +134,7 @@ NOT_CLAUDE = "I didn't send that. I can't write or press anything inside Claude,
 WEB = {"whatsapp": "web.whatsapp.com", "whats app": "web.whatsapp.com", "whatsapp web": "web.whatsapp.com", "telegram": "web.telegram.org", "spotify": "open.spotify.com", "netflix": "www.netflix.com", "notion": "www.notion.so", "discord": "discord.com/app", "canva": "www.canva.com", "hotstar": "www.hotstar.com", "prime video": "www.primevideo.com"}
 VIA = re.compile(r"(?i)\W*(?:open|launch|start) (?:up )?(?:the |my )?(?P<a>[\w][\w .+]{1,28}?)\W+(?:i mean\W+)?(?:like\W+)?(?:from|in|on|using|through|with) (?:google )?(?:chrome|the browser|browser|the web)\W*")
 # "Sent it to your Telegram", said without sending anything.
-TO_PHONE = re.compile(r"(?i)\b(?:sent|pushed|sending|send|shared|forwarded|deliver\w*|get (?:it|that|them)|bhej\w*)\b.{0,80}\b(?:telegram|tg|phone)\b")
+TO_PHONE = re.compile(r"(?i)\b(?:sent|push(?:ed|ing)?|sending|send|shared|forwarded|deliver\w*|get (?:it|that|them)|bhej\w*)\b.{0,80}\b(?:telegram|tg|phone)\b")
 OPEN_SHOT = re.compile(r"(?i)\W*(?:(?:hey |ok )?shadow\W+)?(?:please |pls |can you )?(?:(?:open|launch|show) (?:the |my )?(?P<a>[\w][\w .+]{1,28}?),? (?:and |then |and then |n )(?:send|take|give|share|bhej\w*)(?: me)?|(?P<b>[\w][\w .+]{1,28}?) (?:ka window )?(?:khol|open kar) ?(?:ke|kar|kr|k)?(?: (?:do|aur))*)(?: (?:a|an|the|ek|its|me|mujhe|mereko|of it))* (?:screen ?shots?|ss|screen)(?: (?:of it|bhej\w*|bhjo|send|do|de|de do|karo|kar do|kr do|please|pls|to me|on (?:telegram|tg)|here))*\W*")
 # Words that say something was sent, typed or pressed, and the tools that can really do that.
 SAYS_SENT = re.compile(r"(?i)(?:\bi(?:'ve| have)?(?: just| already| also)*|\bdone,?(?: i(?:'ve)?)?(?: just)?|^\W*(?:just |already |okay,? |ok,? |yes,? |yep,? |all set,? )*)\s*(?:sent|typed|texted|messaged|emailed|mailed|posted|forwarded|replied|clicked|pressed|submitted)\b|\b(?:bhej|likh|type kar|click kar|post kar|send kar) (?:diya|di|diye)\b|\b(?:message|msg|mail|it) (?:is|has been|was) sent\b")
@@ -653,6 +655,11 @@ class Core:
                 self.memory.add_message(channel, principal, "user", text, True)
                 self.memory.add_message(channel, principal, "assistant", reply, True, True)
                 return reply
+            if len(text) < 160 and REMIND_WHAT.fullmatch(text):
+                told = "Nothing to remind you of yet then. Tell me when it comes back to you."
+                self.memory.add_message(channel, principal, "user", text, True)
+                self.memory.add_message(channel, principal, "assistant", told, True)
+                return told
             if told := self.clock.answer(text, channel) or self.board.took(text) or self._truth(text):
                 self.memory.add_message(channel, principal, "user", text, True)
                 self.memory.add_message(channel, principal, "assistant", told, True)

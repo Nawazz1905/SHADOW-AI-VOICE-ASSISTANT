@@ -96,6 +96,9 @@ async def direct(core, text: str, channel: str) -> str:
     if told := await box.answer(text, channel):
         return told
     from .core import AROUND
+    from .jobs import PRACTISE
+    if PRACTISE.fullmatch(text):  # "for job two": one that the job radar found
+        return await core.radar.first(text, channel)
     around = AROUND.match(text)
     if m := START.fullmatch(text) or around and START.fullmatch(text[around.end():]):
         if m["r"]:

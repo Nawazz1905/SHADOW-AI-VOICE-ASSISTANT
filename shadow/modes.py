@@ -95,6 +95,9 @@ class Awake:
             if now - last > 180:
                 at = lambda t: dt.datetime.fromtimestamp(t).strftime("%I:%M %p").lstrip("0")
                 hold(True)
+                if now > self.until + 180:  # the mode ran out during that sleep; whoever opened the laptop now wants to use it
+                    await self.end()
+                    return
                 await self.core.notify(f"The laptop was asleep from about {at(last)} to {at(now)}, maybe the lid was closed. I couldn't get your messages then.", brief=self.core.PLAIN)
             last = now
             try:

@@ -59,7 +59,7 @@ CALLED = re.compile(r"(?i)^\s*(hey|hi|hello|ok(ay)?)?[\s,]*(shadow|shado|शै�
 NEARBY = 0.18  # below this, small talk is a video or somebody in the room who set her off by accident; only an order is still asked about
 DOUBT = 0.3  # likeness from which it may well be the owner, a little further away or with only a few words. Synthetic voices reached 0.28
 OTHER_FOR = 120  # seconds after somebody else spoke in which a sound too short to judge counts as theirs too
-MISHEARD = ((re.compile(r"(?i)\b(open|close|start|launch|hide|play)(claude|chrome|youtube|whats ?app|telegram|spotify|yourself|notepad|dashboard)\b"), r"\1 \2"), (re.compile(r"(?i)\b(close|hide|minimi[sz]e|open|show|quit|exit|shut) (?:your|you're|you|ur) ?(?:cell|sell|self|selves|sales?|shelf)\b"), r"\1 yourself"), (re.compile(r"(?i)\b(open|close|start|launch|minimi[sz]e) (?:the )?(?:claudet?|clawde?|cloud|clored|clawed|claud|clod|klaude?)(?= *(?:[.,!?]|$|and\b|app\b|tab\b|window\b))"), r"\1 Claude"),
+MISHEARD = ((re.compile(r"(?i)^\W*(?:okay |ok |shadow |now |and )*love the (pc|laptop|computer)\W*$"), r"Lock the \1."), (re.compile(r"(?i)\b(open|close|start|launch|hide|play)(claude|chrome|youtube|whats ?app|telegram|spotify|yourself|notepad|dashboard)\b"), r"\1 \2"), (re.compile(r"(?i)\b(close|hide|minimi[sz]e|open|show|quit|exit|shut) (?:your|you're|you|ur) ?(?:cell|sell|self|selves|sales?|shelf)\b"), r"\1 yourself"), (re.compile(r"(?i)\b(open|close|start|launch|minimi[sz]e) (?:the )?(?:claudet?|clawde?|cloud|clored|clawed|claud|clod|klaude?)(?= *(?:[.,!?]|$|and\b|app\b|tab\b|window\b))"), r"\1 Claude"),
             (re.compile(r"(?i)\b(open|close|start|launch|minimi[sz]e) (?:the )?(?:(?:class|google) )?(?:crome|krome|chrom|crown|chrome)\b"), r"\1 Chrome"), (re.compile(r"(?i)\bcalender\b"), "calendar"), (re.compile(r"(?i)\bcla(?:wde|udet|wed|wd)\b"), "Claude"), (re.compile(r"(?i)^halo\b"), "Hello"), (re.compile(r"(?i)\b(?:chat|child|chad|chart)[ ,.-]{0,2}g[ .]?[pb][ .]?t+\b"), "ChatGPT"), (re.compile(r"(?i)\bbook ?(?:my ?show|mess your|miss your|my so)\b"), "BookMyShow"), (re.compile(r"(?i)\b(open|close|show|hide) (the )?clock\.com\b"), r"\1 \2clock"))
 CODE = re.compile(r"(?<![/.\w@-])(?=[A-Za-z_-]*\d)(?=[\d_-]*[A-Za-z])[\w-]{10,}(?![/.@]\w)")  # inner numbers such as tsk_3f9a...; nobody wants them read aloud
 OWN_MIC, WORN = re.compile(r"(?i)array|realtek|internal|built.?in"), re.compile(r"(?i)head|buds|pods|hands.?free|bluetooth|usb")
@@ -906,7 +906,7 @@ class Voice:
             if not talk.fed.strip() and not talk.stopped.is_set():
                 talk.feed(random.choice(("Hmm, let me see. ", "One second. ", "Let me check. ")))
 
-        filler = asyncio.create_task(bridge())
+        filler, reply = asyncio.create_task(bridge()), None
 
         async def gate(tool: str) -> None:
             await self._gate()
@@ -927,6 +927,8 @@ class Voice:
             await self._until(talk)
         except asyncio.CancelledError:
             talk.stop()
+            if reply is not None and not talk.first_at and principal == "owner":
+                self.core.cut(principal, "")  # written down, but they never heard a word of it
             raise
         finally:
             filler.cancel()

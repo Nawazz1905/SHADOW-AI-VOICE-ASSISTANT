@@ -100,8 +100,33 @@ class Board:
         plain = lambda t: {re.sub(r"s$", "", w) for w in re.findall(r"[a-z]{3,}", t.lower())} - {"take", "your", "the", "and", "have", "took", "todays", "today"}
         return bool(plain(name)) and plain(name) <= plain(text)
 
+    def yesterday(self, text: str) -> str:
+        """"Yesterday I took creatine and drank 4 litres": written down for yesterday, not for today."""
+        from .life import DRANK, number
+        if len(text) > 260 or not re.search(r"(?i)\byesterday\b", text) or re.search(r"(?i)\?|\b(?:not|never|\w+n'?t|nahi|remind|forgot|should|if|will|petrol|milk|oil)\b", text):
+            return ""
+        day, told = (self.now() - dt.timedelta(days=1)).date(), []
+        for r in self.rows("supplement") if TOOK.search(text) else []:
+            if self._means(text, r["title"]):
+                self.db.run("INSERT OR IGNORE INTO board_marks(item,day) VALUES(?,?)", r["id"], day.isoformat())
+                told.append(r["title"].lower())
+                if day == (self.now() - dt.timedelta(hours=4)).date():  # after midnight their evening is still going on
+                    self._quiet(r["title"])
+        life = self.core.life
+        if said := [m for m in DRANK.finditer(text) if m["w"]]:
+            amount, had = min(10000, number(said[-1]["n"]) * 1000), life.total("water", "yesterday")
+            if amount > had and amount >= 500:
+                self.db.run("INSERT INTO counts(ts,kind,amount,note,tainted) VALUES(?,?,?,'',0)", life.span("yesterday")[1] - 60, "water", amount - had)
+            told.append(f"{max(amount, had) / 1000:g} litres of water")
+        if not told:
+            return ""
+        self._changed()
+        return f"Written down for yesterday: {', '.join(told[:-1]) + ' and ' if told[1:] else ''}{told[-1]} ✅"
+
     def took(self, text: str) -> str:
         """"Done, took creatine and multivitamins": ticked for today, and nobody asks again."""
+        if told := self.yesterday(text):
+            return told
         water = self.core.life.drank(text)
         if len(text) > 260 or not TOOK.search(text) or NOT_TOOK.search(text):
             return water

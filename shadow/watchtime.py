@@ -5,6 +5,7 @@ import asyncio
 import itertools
 import json
 import re
+import time
 from urllib.parse import parse_qs, urlparse
 
 import aiohttp
@@ -145,7 +146,8 @@ def build(core) -> list[Tool]:
         searches = [str(s)[:100] for s in a["searches"] if str(s).strip()][:6]
         link, titles = await make(searches, max(3, min(40, int(a.get("count") or 20))))
         sent = ""
-        if ctx.channel != "telegram" and re.search(r"(?i)telegram|\btg\b|phone", ctx.said or "") and core.telegram:
+        core.db.kv_set("playlist_last", {"link": link, "n": len(titles), "ts": time.time()})
+        if ctx.channel == "voice" and core.telegram and core.auth.devices() or ctx.channel != "telegram" and re.search(r"(?i)telegram|\btg\b|phone|mobile|\b(?:send|text|share) (?:it|me|that|this)\b|bhej", ctx.said or "") and core.telegram:
             try:
                 await core.telegram.tell(f"Your playlist, {len(titles)} songs:\n{link}")
                 sent = " The link is already on their Telegram."
