@@ -221,7 +221,7 @@ class Gateway:
             async with session.request(method, self.providers[pid].base + path, headers={"Authorization": f"Bearer {key}"},
                                        timeout=aiohttp.ClientTimeout(total=timeout, sock_read=first), allow_redirects=False, **kwargs) as response:
                 if response.status == 200 and response.content_type == "text/event-stream":
-                    return await self._stream(response, on_text) | {"_limits": self._limits(response.headers)}
+                    return await self._stream(response, on_text, first) | {"_limits": self._limits(response.headers)}
                 body = await response.text()
                 if response.status != 200:
                     after = response.headers.get("Retry-After", "")
@@ -242,13 +242,18 @@ class Gateway:
             return None
 
     @staticmethod
-    async def _stream(response, on_text) -> dict:
+    async def _stream(response, on_text, first: float | None = None) -> dict:
         """Collect a streamed answer, passing its words on as they arrive."""
         text, calls, usage, shown, done = "", {}, None, 0, False
+        begun, came = time.monotonic(), False
         try:
             async for line in response.content:
+                # OpenRouter writes "still processing" lines while a model waits: spoken questions hung on them for 18 and 25 seconds.
+                if first and not text and not calls and time.monotonic() - begun > (first * 1.6 if first < 5 else first if not came else 1e9):
+                    raise TimeoutError("Timeout: no words yet")
                 if not line.startswith(b"data:"):
                     continue
+                came = True
                 if (data := line[5:].strip()) == b"[DONE]":
                     done = True
                     break

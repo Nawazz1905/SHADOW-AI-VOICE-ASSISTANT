@@ -23,6 +23,9 @@ _CALL = r"\W*(?:(?:hey |ok(?:ay)? )?shadow\W+)?(?:(?:please|can you|could you|no
 _END = r"(?:\W+(?:please|pls|now|yaar|bro|shadow|today|for me|again))*\W*"
 _JOB = r"(?:jobs?|internships?|openings?|vacanc(?:y|ies)|jobs? (?:and|or) internships?|internships? (?:and|or) jobs?|job openings?)"
 FIND = re.compile(rf"(?i){_CALL}(?:(?:check |run |open |show |start )?(?:the |my )?job radar|(?:find|search|look|get|show|check)(?: me)?(?: for| up)? (?:(?:some|any|new|more|good|the|latest|today'?s) )*{_JOB}(?: (?:that (?:match|fit|suit)\w*|matching|for)(?: me| my (?:skills?|profile))+)?|(?:are there |is there |got )?any (?:new )?{_JOB}(?: for me)?){_END}")
+# "I want jobs in the cloud field", "find me data science internships"
+FIELD = re.compile(rf"(?i){_CALL}(?:(?:i(?:'?m| am)? )?(?:want|need|look(?:ing)?|find|search(?:ing)?|get|show|check)(?: me)?(?: for| up)? )(?:(?:some|any|new|more|good|the|latest|a|an) )*(?:(?P<a>[\w+#./-]+(?: [\w+#./-]+){{0,2}}?) {_JOB}|{_JOB} (?:in|on|as|for|related to|about) (?:the |a |an )?(?P<b>[\w+#./-]+(?: [\w+#./-]+){{0,3}}?)(?: (?:fields?|domain|area|sector|side|roles?|stuff))?)(?: (?:field|domain))?{_END}")
+NO_FIELD = re.compile(r"(?i)^(?:me|my\b.*|today|now|these|those|this|that|it|part.?time|full.?time|remote|paid|summer|first|your?|his|her|open|job|on|for|up|.*\b(?:telegram|morning|every ?day|tomorrow|radar|from|where|which|that)\b.*)$")
 OFF = re.compile(rf"(?i){_CALL}(?:stop|turn off|disable|pause|no more)(?: sending(?: me)?)? (?:the |my )?(?:job radar|{_JOB}(?: (?:alerts?|messages?|updates?))?){_END}")
 ON = re.compile(rf"(?i){_CALL}(?:turn on|enable|resume|activate)(?: the| my)? job radar{_END}")
 SKILLS = re.compile(rf"(?is){_CALL}(?:my skills are|my skills ?:|(?:set|change) my skills to|i know how to (?:code|program) in|i can (?:code|program) in) (?P<x>.{{2,300}})")
@@ -69,7 +72,7 @@ def pay(job: dict) -> str:
 
 class Radar:
     def __init__(self, core) -> None:
-        self.core, self.db, self.job = core, core.db, None
+        self.core, self.db, self.job, self.field = core, core.db, None, ""  # field: the one asked for just now
 
     @property
     def on(self) -> bool:
@@ -77,6 +80,9 @@ class Radar:
 
     def skills(self) -> list[str]:
         return self.db.kv_get("skills", []) or []
+
+    def fields(self) -> list[str]:
+        return self.db.kv_get("job_fields", []) or []
 
     def set_skills(self, new: list[str]) -> None:
         self.db.kv_set("skills", new)
@@ -97,7 +103,7 @@ class Radar:
 
     async def found(self) -> list[dict]:
         """New listings from two free public job feeds. Only the names of skills are sent."""
-        asked = [s for s in self.skills() if re.search(r"[A-Za-z]", s)][:5] or ["software", "python"]
+        asked = [self.field, f"{self.field} engineer", f"{self.field} intern"] if self.field else (self.fields() + [s for s in self.skills() if re.search(r"[A-Za-z]", s)])[:5] or ["software", "python"]
         out, failed = [], 0
         async with aiohttp.ClientSession(headers=HEAD, timeout=aiohttp.ClientTimeout(total=25)) as web:
             base = "https://himalayas.app/jobs/api/search"
@@ -139,7 +145,7 @@ class Radar:
     async def pick(self, found: list[dict]) -> list[dict]:
         """The AI only chooses numbers and writes reasons; names and links always come from the listing itself."""
         listing = "\n".join(f"{i}. {j['title']} at {j['company']} ({j['kind']}, {j['where']}, {j['pay']}): {j['text'][:380]}" for i, j in enumerate(found, 1))
-        reply = (await self.core.gateway.chat([{"role": "system", "content": PICK.format(skills=", ".join(self.skills()) or "not told yet; assume a beginner in programming, and still choose the three best openings for a student")}, {"role": "user", "content": wrap_untrusted("job sites", listing)}],
+        reply = (await self.core.gateway.chat([{"role": "system", "content": PICK.format(skills=", ".join(self.skills()) or "not told yet; assume a beginner in programming, and still choose the three best openings for a student") + (f". They asked for jobs in this field, so choose only from it: {self.field}" if self.field else f". Fields they want, and prefer: {', '.join(self.fields())}" if self.fields() else "")}, {"role": "user", "content": wrap_untrusted("job sites", listing)}],
                                               agent="career", purpose="agent", private=True, max_tokens=2000))["content"]
         picks = json.loads(re.search(r"\{.*\}", reply, re.S)[0], strict=False)["picks"]
         out = []
@@ -156,12 +162,15 @@ class Radar:
             picks = await self.pick(found) if found else []
         except (ValueError, KeyError, TypeError, AttributeError):  # an unusable answer: the plain list is still worth something
             log.info("the AI's choice could not be used")
-            picks = [{**j, "why": ""} for j in found if not self.skills() or any(re.search(rf"(?i)(?<!\w){re.escape(s)}(?!\w)", f"{j['title']} {j['text']}") for s in self.skills())][:5]
+            want = [self.field] if self.field else self.skills()
+            picks = [{**j, "why": ""} for j in found if not want or any(re.search(rf"(?i)(?<!\w){re.escape(s)}(?!\w)", f"{j['title']} {j['text']}") for s in want)][:5]
         ask = "" if self.skills() else "\n\nI'm guessing your skills right now. Tell me once, like: my skills are Python, Java and SQL. Then I pick much better ones."
         if not picks:
             if not asked and (self.skills() or self.db.kv_get("radar_asked")):
                 return ""
             self.db.kv_set("radar_asked", True)
+            if self.field:
+                return f"No new openings in {self.field} right now that a student could get. I'll look for that field every morning."
             return f"No new openings that really fit you right now. I look again every morning.{ask}" if asked else "💼 I can look for internships and first jobs for you every morning. What are your skills? Tell me like this: my skills are Python, Java and SQL."
         seen = (self.db.kv_get("jobs_seen", []) or []) + [f"{j['company']}|{j['title']}".lower() for j in picks]
         self.db.kv_set("jobs_seen", seen[-600:])
@@ -290,8 +299,14 @@ class Radar:
                 return "I have no job with that number. Say find jobs first."
             out = await self.core.engine.request("open_website", {"url": last[n - 1]["url"]}, Context("core", "owner", channel, said=text, urls={last[n - 1]["url"]}))
             return f"Opened {last[n - 1]['title']} at {last[n - 1]['company']}. The apply button is yours." if out.status == "done" else f"It didn't open: {out.text}"
-        if FIND.fullmatch(text):
-            out = await self.core.engine.request("job_radar", {}, Context("core", "owner", channel, said=text))
+        field = ""
+        if not FIND.fullmatch(text) and (m := FIELD.fullmatch(text)):
+            field = (m["a"] or m["b"]).strip(" .-")
+            field = "" if NO_FIELD.match(field) or len(field) < 2 else field.lower() if not field.isupper() else field
+        if field:
+            self.db.kv_set("job_fields", [field, *(f for f in self.fields() if f.lower() != field.lower())][:3])
+        if field or FIND.fullmatch(text):
+            out = await self.core.engine.request("job_radar", {"field": field} if field else {}, Context("core", "owner", channel, said=text))
             told = re.sub(r"\[(?:END )?UNTRUSTED [^\]]*\][^\n]*\n?", "", out.text).strip() if out.status == "done" else "The job sites or my AI aren't answering right now. Try again in a bit."
             if channel == "voice" and "\n" in told:
                 last = self.db.kv_get("jobs_last", []) or []
@@ -308,10 +323,14 @@ def build(core) -> list[Tool]:
     core.radar = Radar(core)
 
     async def radar(a, ctx):
-        return await core.radar.run()
+        core.radar.field = str(a.get("field") or "").strip()[:40]
+        try:
+            return await core.radar.run()
+        finally:
+            core.radar.field = ""
 
     def skills(a, ctx):
         core.radar.set_skills(words(a["skills"]))
         return "Saved for the job radar: " + ", ".join(core.radar.skills())
-    return [Tool("job_radar", "Find new internships and first jobs that fit the owner's skills, with links and reasons. It never applies", radar, {}, network=True, untrusted=True, safe_target=lambda a, ctx: True, to_owner=True, interactive=True, timeout=150),
+    return [Tool("job_radar", "Find new internships and first jobs that fit the owner's skills, with links and reasons. field: only if they named one, such as cloud. It never applies", radar, {"field": S}, (), network=True, untrusted=True, safe_target=lambda a, ctx: True, to_owner=True, interactive=True, timeout=150),
             Tool("save_skills", "Save the owner's complete list of professional skills for the job radar, separated by commas", skills, {"skills": S}, ("skills",), Risk.LOW)]

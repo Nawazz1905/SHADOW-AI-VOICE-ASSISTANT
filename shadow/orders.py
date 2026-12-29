@@ -10,7 +10,7 @@ import json
 import re
 import time
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
 import aiohttp
@@ -217,6 +217,7 @@ CLOSE_SELF = re.compile(rf"(?i){_LEAD}(?:(?:close|hide|exit|quit|dismiss) (?:to 
 MIN_SELF = re.compile(rf"(?i){_LEAD}minimi[sz]e {_SELF}{_TAIL}")
 MIN = re.compile(rf"(?i){_LEAD}(?:(?:click|press|tap|hit)(?: on)? (?:the |that )?minimi[sz]e(?: (?:tab|button|window|sign|icon|option))?|minimi[sz]e(?: (?:it|this|that|the (?:current |open )?(?:window|tab|screen|app|page)|(?:this|that|current) (?:window|tab|screen|app|page)|window|screen))?){_TAIL}")
 CLOSE_TAB = re.compile(rf"(?i){_LEAD}close (?:(?P<one>(?:the |this |that |current |youtube |last |one |a |my )*tab)|(?P<all>(?:all |the |my |these |those |of |both |open |chrome |browser )*tabs))(?: (?:which|that) (?:are|is) open(?:ed)?| open| in (?:chrome|the browser))*{_TAIL}")
+CLOSE_ALL = re.compile(rf"(?i){_LEAD}close (?:all(?: of)?(?: the| my| these)?(?: open(?:ed)?)?(?: (?:things?|windows?|apps?|programs?))?|every ?(?:thing|window|app|program))(?: (?:that(?:'?s| is| are)?|which (?:is|are)|opened?|tabs?|windows?|apps?|(?:on|in) (?:the |my )?(?:laptop|pc|screen)))*{_TAIL}")
 CLOSE_WINDOW = re.compile(rf"(?i){_LEAD}close (?:this|that|the|the current|current|this open) (?:window|app|program|page|screen){_TAIL}")
 CLAUDE = re.compile(rf"(?i){_LEAD}(?:close|quit|exit|shut) (?:the )?(?:claude?|clawed|claud|clod|clot|clawd|cloud)(?: (?:app|window|code|desktop))?{_TAIL}")
 MUSIC = re.compile(r"(?i)\b(?:play\w*|songs?|music|gaan[ae]|chala\w*|baja\w*|sun[ao]\w*|tracks?|album|spotify|youtube|lo-?fi|vibes?|volume|again|(?:not|isn'?t|didn'?t) (?:open|play|work)\w*)\b|गान|बजा|चला")
@@ -226,7 +227,7 @@ NOTHING_NOW = re.compile(r"(?i)\b(?:don'?t|do not) (?:do|start|touch|open) (?:an
 
 # A hello or a thank-you once opened YouTube again, because that was what the chat had been about before.
 SMALL = re.compile(r"(?i)\W*(?:(?:hey|hi+|hello|yo|heya|good (?:morning|afternoon|evening|night)|morning|thanks?(?: you)?|thank u|thx|(?:so|very) much|a lot|shadow|man|bro|yaar|buddy|dude|lol|haha\w*|hehe\w*|love (?:you|ya)|nevermind|never mind|you'?re (?:funny|cute|sweet|the best)|bye)\b\W*)+")
-DEEDS = {"open_app", "open_website", "open_folder", "close_window", "resize_window", "focus_window", "media", "play_song", "volume", "brightness", "use_laptop", "browser_open", "mood_music", "power", "theme", "laptop_setting", "show_panel", "message_app", "app_send"}
+DEEDS = {"open_app", "open_website", "open_folder", "close_window", "resize_window", "focus_window", "media", "play_song", "play_video", "volume", "brightness", "use_laptop", "browser_open", "mood_music", "power", "theme", "laptop_setting", "show_panel", "message_app", "app_send"}
 FULL = re.compile(rf"(?i){_LEAD}(?:(?:(?:open|show|make|put) )?(?P<me>{_SELF}) (?:in |on |to |go )?(?:the )?full ?-?screen(?: mode)?|(?:maximi[sz]e|full ?-?screen) (?P<me2>{_SELF})|(?:go |make it |open |open it |put it |maximi[sz]e(?: it| this| the window)?|(?:in|to|on) )*(?:in |on |to )?(?:the )?(?:full ?-?screen(?: mode)?|maximi[sz]e(?: (?:it|this|the window))?)){_TAIL}")
 
 
@@ -237,6 +238,8 @@ def unasked(core, tool: str, args: dict, risk, ctx: Context) -> str:
         return ""
     if tool in DEEDS and SMALL.fullmatch(said):
         return "that is only for when the owner asks for it in their own words. They only greeted or thanked you: answer that, and do not mention this"
+    if tool in ("open_website", "browser_open") and re.search(r"(?i)^(?:https?://)?(?:[\w-]+\.)*example\.(?:com|org|net)\b", str(args.get("url", ""))) and "example." not in said.lower():
+        return "that address is made up. Use a real one, or say that there is none"
     if tool == "play_song":
         if re.search(r"(?i)\b(?:don'?t|do not|stop) play", said):
             return "the owner said not to play anything"
@@ -333,6 +336,8 @@ async def windows(core, text: str, channel: str) -> str | None:
         return "I don't close Claude, it may still be working for you. I put its window away instead." if out.status == "done" else "I don't close Claude, it may still be working for you. Its window isn't open right now anyway."
     if m := CLOSE_TAB.fullmatch(text):
         return told(await ask("close_window", {"name": core.settings.get("browser", "chrome"), "only_tab": bool(m["one"])}))
+    if CLOSE_ALL.fullmatch(text):
+        return await close_all(core, ask)
     if (m := CLOSE_APP.fullmatch(text)) and not NO_APP.search(m["a"]):
         from .tools_pc import _program, _windows
         name = m["a"].lower()
@@ -365,6 +370,26 @@ async def windows(core, text: str, channel: str) -> str | None:
     return None
 
 
+async def close_all(core, ask) -> str:
+    """Every open window, politely: each program can still ask about unsaved work. Claude, terminals and her own window stay."""
+    from .hands import closed
+    from .tools_pc import _program, _windows
+    names, kept = [], []
+    for handle, title in await asyncio.to_thread(_windows):
+        program = _program(handle).removesuffix(".exe")
+        if not program or title in ("SHADOW", "Program Manager", "tk") or program in ("textinputhost", "shellexperiencehost", "searchhost", "startmenuexperiencehost", "applicationframehost", "systemsettings", "python", "pythonw") and title != "Settings":
+            continue
+        (kept if program == "claude" or closed(program, title) else names).append((program, title))
+    for program, title in names:
+        await ask("close_window", {"name": title})
+    left = {t for _, t in await asyncio.to_thread(_windows)}
+    still = [t for _, t in names if t in left]
+    gone, stay = len(names) - len(still), sorted({"Claude" if p == "claude" else t[:40] for p, t in kept})
+    if not names:
+        return "Nothing else is open." if not stay else f"Only {' and '.join(stay)} {'is' if len(stay) == 1 else 'are'} open, and I leave that alone."
+    return (f"Closed {gone} window{'s' * (gone != 1)}." if gone else "Nothing closed.") + (f" Still open, maybe asking about unsaved work: {', '.join(t[:40] for t in still[:3])}." if still else "") + (f" I left {' and '.join(stay)} open." if stay else "")
+
+
 _CLOCK = r"(?P<h>\d{1,2})(?::(?P<m>\d\d))?\s*(?P<ap>am|pm|baje|o'?clock)?"
 RETIME = re.compile(rf"(?i)\W*(?:(?P<said>(?:no|nahi|nope|wait|sorry|arre)?\W*(?:i (?:said|meant|told you)|make (?:it|that)|change (?:it|that) to|set (?:it|that) (?:for|to|at)|maine (?:bola|kaha)(?: tha)?|not (?:at )?\d{{1,2}}(?: ?(?:am|pm))?\W+(?:but )?))\s*(?:at |for |to )?)?(?:at )?{_CLOCK}\W*")
 _BACK = r"(?:i(?:'m| am| get| come| reach)?|main|mai|m|mein)\s+(?:am |get |come |reach |'m )?(?:back|home|(?:to |at )?(?:the |my )?(?:room|laptop|home|hostel)|ghar|room|wapas)(?:\s+(?:home|to (?:the |my )?\w+|aa\w*|pahuch\w*|pohoch\w*|jau\w*))*"
@@ -379,6 +404,49 @@ def alike(a: str, b: str) -> bool:
     """"Take creatine and medicine" and "Take creatine and today's medicine" are one thing."""
     a, b = ({w for w in re.findall(r"\w+", t.lower().replace("'s", "")) if w not in _FILL} for t in (a, b))
     return bool(a and b) and len(a & b) / len(a | b) >= 0.6
+
+
+# "Play the first one", with YouTube results in front, once played a song called First One.
+NTH = re.compile(rf"(?i){_LEAD}(?P<do>play|open|click(?: on)?|start|put on) (?:the )?(?P<n>first|second|third|fourth|1st|2nd|3rd|4th|top) (?:one|video|result|link|trailer)(?: (?:there|here|on youtube|in youtube|in the list))*{_TAIL}")
+TRAILER = re.compile(rf"(?i)(?:^|.*[.!?,]\s+){_LEAD}(?:play|open|get|show|watch|put on|start)(?: me)? (?:the |a )?(?:(?:official )?trailer (?:of|for|from) (?P<b>[^.!?]{{2,60}}?)|(?P<a>[^.!?]{{2,50}}?) (?:movie |film )?trailer)(?: (?:on|in) (?:youtube|yt|chrome|the laptop))*{_TAIL}")
+_PLACE = {"first": 0, "1st": 0, "top": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2, "fourth": 3, "4th": 3}
+
+
+def _film(core, name: str) -> str:
+    """"That movie" is the last one she put in quotes."""
+    name = re.sub(r"(?i)^(?:the |that |this )?(?:movie|film|show|series)?\s*(?:called |named )?|\s*(?:movie|film)$", "", name.strip()).strip()
+    if name and not re.fullmatch(r"(?i)(?:it|that|this|same|one|the|a|an|its)", name):
+        return name
+    for r in core.db.all("SELECT content FROM messages WHERE role='assistant' AND channel!='notification' AND ts>? ORDER BY id DESC LIMIT 8", time.time() - 900):
+        if found := re.findall(r"[\"“]([^\"“”]{2,50})[\"”]", r["content"]):
+            return found[-1].strip(" .,!")
+    return ""
+
+
+async def video(core, text: str, channel: str, gate=None) -> str:
+    """One video by its place in the results, or a trailer by its film."""
+    ctx = Context("core", "owner", channel, said=text)
+    if m := NTH.fullmatch(text):
+        last = core.db.one("SELECT args FROM actions WHERE agent='core' AND tool='open_website' AND status='done' AND created>? ORDER BY created DESC LIMIT 1", time.time() - 900)
+        words = parse_qs(urlparse(json.loads(last["args"]).get("url", "")).query).get("search_query", [""])[0] if last else ""
+        if not words:
+            return "Which one? Tell me its name and I'll play it." if m["do"].lower() == "play" else ""
+        place = _PLACE[m["n"].lower()]
+    elif (m := TRAILER.fullmatch(text)) and len(text) < 200 and not re.search(r"(?i)\b(?:or|don'?t|not|when|remind)\b|\?\s*$", m["a"] or m["b"]):
+        if not (film := _film(core, m["a"] or m["b"])):
+            return ""  # she named it without quotes: the AI knows which one, and has play_video
+        words, place = f"{film} official trailer", 0
+    else:
+        return ""
+    if gate:
+        await gate("play_song")
+    try:
+        found = await watchtime.find(words)
+        if len(found) <= place:
+            return "YouTube gave me nothing for that."
+        return await core.songs._start(f"https://www.youtube.com/watch?v={found[place][0]}", found[place][1], None, ctx)
+    except (OSError, RuntimeError, ValueError, TimeoutError, aiohttp.ClientError) as exc:
+        return f"That didn't work: {str(exc)[:120] or 'YouTube is not answering'}."
 
 
 class Reminders:
@@ -528,6 +596,8 @@ async def direct(core, text: str, channel: str, gate=None) -> str | None:
     for pattern in WHEN_BACK:
         if (m := pattern.fullmatch(text)) and len(text) < 300:
             return core.reminders.back(m["what"])
+    if shown := await video(core, text, channel, gate):
+        return shown
     if (mix := core.songs.mix(text)) is not None:
         if gate:
             await gate("play_song")
@@ -556,7 +626,16 @@ def build(core) -> list[Tool]:
             return await core.songs.play_mix("" if kind == "any" else kind, loud, ctx)
         return await core.songs.play((a.get("song") or "").strip()[:120], loud, ctx)
 
+    async def play_video(a, ctx):
+        found = await watchtime.find(a["words"].strip()[:120])
+        if not found:
+            raise LookupError("YouTube has nothing for that")
+        want = {w for w in re.findall(r"\w{3,}", a["words"].lower())}
+        vid, title = max(found[:5], key=lambda f: sum(w in f[1].lower() for w in want))
+        return await core.songs._start(f"https://www.youtube.com/watch?v={vid}", title, None, ctx)
+
     return [
+        Tool("play_video", "Find one video on YouTube and play it on the laptop: a film trailer, a clip, a tutorial. words: what to search, such as \"Mimi official trailer\". Not for songs", play_video, {"words": S}, ("words",), Risk.LOW, taint_safe=True, timeout=75),
         Tool("play_song", "Play one song, or many, on the laptop through YouTube and check that it can be heard. song: title and artist if known, or empty for the one from before. For several songs give playlist instead: a kind such as \"sad hindi\", \"any\", or \"my workout\" for a playlist they already have", play_song,
              {"song": S, "playlist": S, "volume": {"type": "integer", "description": "percent, only if they said it"}}, (), Risk.LOW, taint_safe=True, timeout=75),
         Tool("remind_when_back", "Remind the owner of something when they are back at the laptop. Not for a time, that is remind_me", lambda a, ctx: core.reminders.back(a["what"]), {"what": S}, ("what",), Risk.LOW, taint_safe=True),

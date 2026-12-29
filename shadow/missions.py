@@ -175,7 +175,7 @@ class Missions:
             by = [SITES[a] for a in SITES if any(p["from"] == a for p in s["parts"])]
             report += f"\n\nResearched with {', '.join([*by, 'web search'])}. AI answers can be wrong, so check what matters before you act on it."
             path = await documents.create(self.core.settings, "Mission " + re.sub(r"[^\w ]", "", s["goal"])[:50].strip(), "docx", report)
-            self._set(status="done", path=str(path), report=report[:20000], by=by)
+            self._set(status="done", ended=time.time(), path=str(path), report=report[:20000], by=by)
         except asyncio.CancelledError:
             raise
         except Exception as exc:

@@ -98,7 +98,8 @@ class Board:
     @staticmethod
     def _means(text: str, name: str) -> bool:
         plain = lambda t: {re.sub(r"s$", "", w) for w in re.findall(r"[a-z]{3,}", t.lower())} - {"take", "your", "the", "and", "have", "took", "todays", "today"}
-        return bool(plain(name)) and plain(name) <= plain(text)
+        said = plain(text) | ({"multivitamin"} if re.search(r"(?i)\bvitamins?\b(?! [a-k]\d*\b)", text) else set())  # what they call them
+        return bool(plain(name)) and plain(name) <= said
 
     def yesterday(self, text: str) -> str:
         """"Yesterday I took creatine and drank 4 litres": written down for yesterday, not for today."""

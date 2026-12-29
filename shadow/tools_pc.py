@@ -628,6 +628,8 @@ def build(services) -> list[Tool]:
             if title in ("Program Manager", "SHADOW") or pid.value == os.getpid():
                 return False
             return program == exe if exe else want in title.lower() or want == program.removesuffix(".exe")
+        if re.fullmatch(r"(?:the )?claude(?: (?:app|desktop|code|window))?", want):
+            raise PermissionError("Claude may still be working for the owner, so it is never closed. resize_window with Claude and minimize puts it away")
         if len(want) < 3:
             raise ValueError("name the program or part of its window title")
         found = [(h, t) for h, t in _windows() if fits(h, t)]

@@ -44,7 +44,10 @@ HINT = "Shadow, haan yaar, theek hai. Chrome, Claude, WhatsApp, Telegram, YouTub
 INVENTED = re.compile(r"(?i)^\W*((shadow|haan|yaar|theek hai|thank you( (so|very) much)?|thanks( for watching)?|please subscribe|bye|you)\W*)+$")
 # What recognition writes for music, breath or a cough: thanks in other languages, film credits, one letter over and over.
 NOISE = re.compile(r"(?i)^\W*(?:(?:grazie(?: a tutti| mille)?|gracias|merci(?: beaucoup)?|obrigad[oa]|danke(?: sch\u00f6n)?|sous-titr\w+.*|untertitel.*|subtitles? by.*|.*amara\.org.*)\W*|(?:\w-)*(\w)-\1-\1(?:-\w+)*\W*)$")
-HUM = re.compile(r"(?i)^\W*(?:m+[ -]?h+m+|h+m+|m+m+)\W*$")
+HUM = re.compile(r"(?i)^\W*(?:(?:m+[ -]?h+m+|h+m+|m+m+|u+g+h+|a+r+g+h+)\W*)+$")
+# "Can you please shut the fuck up for a while?", "I asked you to shut up, not thank you": silence at once, until her name is said again.
+SHUSH = re.compile(r"(?i)^(?!.*\b(?:don'?t|never|do not|he|she|they|him|her|them)\b)\W*(?:[\w']+\W+){0,7}?shut (?:(?:the \w+ )?up|your mouth)\b(?!\W*(?:and|then)\b)[^?]{0,45}\??\W*$")
+THANKS = re.compile(r"(?i)^\W*thank(?:s| you)(?: (?:so|very) much)?\W*$")
 # Measured on 51 wake phrases in 4 voices: 50 heard, none falsely in 89 s of similar speech.
 WAKE = "▁SHA D OW :1.0 #0.15 @SHADOW\n▁HE Y ▁SHA D OW :1.0 #0.15 @SHADOW"
 NOT_WAKE = "▁SHA LL OW :1.5 #0.1 @SHALLOW"  # listened for as well, so that "shallow" is not taken for her name
@@ -60,7 +63,7 @@ NEARBY = 0.18  # below this, small talk is a video or somebody in the room who s
 DOUBT = 0.3  # likeness from which it may well be the owner, a little further away or with only a few words. Synthetic voices reached 0.28
 OTHER_FOR = 120  # seconds after somebody else spoke in which a sound too short to judge counts as theirs too
 MISHEARD = ((re.compile(r"(?i)^\W*(?:okay |ok |shadow |now |and )*love the (pc|laptop|computer)\W*$"), r"Lock the \1."), (re.compile(r"(?i)\b(open|close|start|launch|hide|play)(claude|chrome|youtube|whats ?app|telegram|spotify|yourself|notepad|dashboard)\b"), r"\1 \2"), (re.compile(r"(?i)\b(close|hide|minimi[sz]e|open|show|quit|exit|shut) (?:your|you're|you|ur) ?(?:cell|sell|self|selves|sales?|shelf)\b"), r"\1 yourself"), (re.compile(r"(?i)\b(open|close|start|launch|minimi[sz]e) (?:the )?(?:claudet?|clawde?|cloud|clored|clawed|claud|clod|klaude?)(?= *(?:[.,!?]|$|and\b|app\b|tab\b|window\b))"), r"\1 Claude"),
-            (re.compile(r"(?i)\b(open|close|start|launch|minimi[sz]e) (?:the )?(?:(?:class|google) )?(?:crome|krome|chrom|crown|chrome)\b"), r"\1 Chrome"), (re.compile(r"(?i)\bcalender\b"), "calendar"), (re.compile(r"(?i)\bcla(?:wde|udet|wed|wd)\b"), "Claude"), (re.compile(r"(?i)^halo\b"), "Hello"), (re.compile(r"(?i)\b(?:chat|child|chad|chart)[ ,.-]{0,2}g[ .]?[pb][ .]?t+\b"), "ChatGPT"), (re.compile(r"(?i)\bbook ?(?:my ?show|mess your|miss your|my so)\b"), "BookMyShow"), (re.compile(r"(?i)\b(open|close|show|hide) (the )?clock\.com\b"), r"\1 \2clock"))
+            (re.compile(r"(?i)\b(open|close|start|launch|minimi[sz]e) (?:the )?(?:(?:class|google) )?(?:cr[ou]ma?e?|kr[ou]me?|chr[ou]m|crown|chrome)\b"), r"\1 Chrome"), (re.compile(r"(?i)^\W*(?:clus|clos|cloth|clo[sz]e)(?:c|k|ch)r[ou]me?\W*$"), "Close Chrome."), (re.compile(r"(?i)^\W*(?:code|cod|goot|could) ?mor?ning?\b"), "Good morning"), (re.compile(r"(?i)\bcalender\b"), "calendar"), (re.compile(r"(?i)\bcla(?:wde|udet|wed|wd)\b"), "Claude"), (re.compile(r"(?i)^halo\b"), "Hello"), (re.compile(r"(?i)\b(?:chat|child|chad|chart)[ ,.-]{0,2}g[ .]?[pb][ .]?t+\b"), "ChatGPT"), (re.compile(r"(?i)\bbook ?(?:my ?show|mess your|miss your|my so)\b"), "BookMyShow"), (re.compile(r"(?i)\b(open|close|show|hide) (the )?clock\.com\b"), r"\1 \2clock"))
 CODE = re.compile(r"(?<![/.\w@-])(?=[A-Za-z_-]*\d)(?=[\d_-]*[A-Za-z])[\w-]{10,}(?![/.@]\w)")  # inner numbers such as tsk_3f9a...; nobody wants them read aloud
 OWN_MIC, WORN = re.compile(r"(?i)array|realtek|internal|built.?in"), re.compile(r"(?i)head|buds|pods|hands.?free|bluetooth|usb")
 EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D]+")
@@ -401,6 +404,7 @@ class Voice:
         self.timing: dict = {}       # how long the last answer took, in seconds
         self.last_owner = None       # was the last voice the owner's?
         self._unsure = -1e9          # when she last asked for a sentence again
+        self._thanked = -1e9         # when she last answered a thank-you
         self._sure = -1e9            # when a voice was last surely theirs
         self._other = -1e9           # when it was last somebody else's
         self.played = collections.deque(maxlen=12)     # (when, how loud) for the last 0.6 s of SHADOW's own voice
@@ -857,6 +861,17 @@ class Voice:
         if not re.search(r"\w", text):
             return "ok"
         self.core.emit("transcript", text)
+        if SHUSH.match(text):
+            if getattr(self.core, "clock", None):
+                self.core.clock.hush()
+            if hasattr(self.core, "db"):
+                self.core.db.kv_set("hush_until", time.time() + 3600)
+            return "ok"  # and no listening for more: only her name brings her back
+        if THANKS.match(text) and mine is not True:  # too short to know whose it was; "shut up" has come out like this too
+            again, self._thanked = time.monotonic() - self._thanked < 120, time.monotonic()
+            if not again:
+                await self.speak("Anytime.")
+            return "answered"
         if QUIET.match(text) and getattr(self.core, "clock", None) and self.core.clock.hush() or QUIET.match(text) and (paused or not re.fullmatch(r"(?i)\W*(?:stop|cancel|wait)\W*", text)):
             return "answered"  # "stop stop stop" when nothing is being said wants silence, not an answer
         if GOODBYE.match(text):

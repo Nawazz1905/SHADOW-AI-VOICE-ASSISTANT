@@ -127,6 +127,16 @@ async def songs(words: str, web) -> list[tuple[str, str]]:
     return out
 
 
+async def find(words: str) -> list[tuple[str, str]]:
+    """(id, title) of any videos for these words, in YouTube's own order."""
+    async with aiohttp.ClientSession(headers=HEAD, timeout=aiohttp.ClientTimeout(total=20)) as web:
+        async with web.get("https://www.youtube.com/results", params={"search_query": words}) as r:
+            page = await r.text()
+    found = re.search(r"ytInitialData\s*=\s*(\{.*?\});\s*</script>", page, re.S)
+    rows = [(v.get("videoId", ""), "".join(run.get("text", "") for run in (v.get("title") or {}).get("runs", []))[:80]) for v in walk(json.loads(found[1]), "videoRenderer")] if found else []
+    return [r for r in dict.fromkeys(rows) if re.fullmatch(r"[\w-]{11}", r[0])]
+
+
 async def make(searches: list[str], count: int = 20) -> tuple[str, list[str]]:
     """(link, titles). YouTube turns the link into a playlist by itself; nobody has to sign in."""
     async with aiohttp.ClientSession(headers=HEAD, timeout=aiohttp.ClientTimeout(total=25)) as web:

@@ -48,6 +48,10 @@ Voice   Telegram   HUD / floating core
 | "Tailor my resume for job one" | A Word file made only from facts in the resume you sent her, plus what is missing |
 | "Interview me for job one" | A practice interview with scores |
 | "Send me a chill playlist" | A YouTube playlist link on your phone |
+| "Do some research on solar panels", "what's the update?" | Searches the web in the background; progress comes from the real task list |
+| "I want jobs in the cloud field" | Openings in that field, now and every morning |
+| "Play the trailer of Andhadhun", "play the first one" | The video on YouTube |
+| "Close everything and open yourself" | Closes your windows; terminals and Claude stay |
 | "Start showcase" / "stop showcase" | She presents herself, private things hidden |
 | "Test the New Year countdown" | A preview; the real one starts at 11:50 PM on 31 December |
 | "Play my workout playlist", "wake me at 7", "open my calendar" | Everyday orders |

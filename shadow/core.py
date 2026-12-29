@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 import psutil
 
 from . import board, clock, courier, daily, evening, gym, handy, modes, orders, eyes, laptop, life, planner, popups, selfcare, tools_life, tools_pc, tools_web
-from . import bunny, deadlines, interview, missions, screen_tools, spice, winaudio
+from . import bunny, deadlines, interview, missions, screen_tools, spice, winaudio, work
 from .actions import ActionEngine, Context, Outcome, Risk, Tool
 from .agents import LOOK, AGENTS, CHANNELS, COMMON, TALK
 from .audit import Audit
@@ -56,12 +56,14 @@ SHOT = {"screenshot", "screenshots", "ss", "screen", "shot"}
 FILLER = set("send take give me a an the my of on to laptop laptops laptop's screen pls plz please bhej bhejo bhjo bhejna bhejde bhej do de dedo ek rn now quick quickly shadow hey yaar bro bhai ka ki ke current again karo kar kardo lelo le lo leke dikha dikhao hi na right your this here tg telegram phone can you mujhe mereko merko abhi phirse phir se".split())
 MY_SCREEN = re.compile(r"(?i)\W*((hey |ok )?shadow\W+)?(tell me |bro |yaar )*(what'?s|whats|what is|what do you see|what can you see|kya( hai| chal raha hai| h)?)( there)?( open| happening| going on)? (on|in) (my |the )?(laptop'?s? )?(screen|display)( rn| now| right now| currently)?\W*|\W*(mer[ei] |meri )?(laptop ki )?screen (pe|par|p) kya (hai|h|chal raha hai|chal raha h)\W*")
 # "Okay, well, open Chrome", "No, close the tab", "I'm asking you to close yourself": people talk around an order.
-AROUND = re.compile(r"(?i)\W*(?:do (?:me )?(?:a|one) favou?r(?: for me)?\b[\s,.!-]*|(?:okay|ok|yeah|yes|yep|ya|yup|no|nah|nope|what(?=,)|come (?:on|in)|well|so|and|but|now|hey|umm?|uhh?m?|hmm|never ?mind|alright|right|please|pls|bro|yaar|actually|just|then|shadow|haan|arre|acha|accha)\b[\s,.!-]*|(?:i(?:'?m| am| was)? |i have )?(?:said|asked|asking|telling|told|tell|ask|want|need)(?: you)? to\s+|(?:i (?:think|guess)|for now|maybe|you can|let'?s|also|first)\b[\s,]*(?=\w)|(?:thanks?(?: you)?(?: and thanks?(?: you)?)*(?: so much| a lot)?|(?:that|it)'?s (?:fine|okay|ok|cool|good|great|right|all)|fine|cool|great|nice|perfect|good|got it|done)[.,!]+[\s,.!]*|(?:can|could|will|would) (?:you|u)\s+)+")
+AROUND = re.compile(r"(?i)\W*(?:do (?:me )?(?:a|one) favou?r(?: for me)?\b[\s,.!-]*|(?:okay|ok|yeah|yes|yep|ya|yup|no|nah|nope|what(?=,)|come (?:on|in)|well|so|and|but|now|hey|umm?|uhh?m?|hmm|never ?mind|alright|right|please|pls|bro|yaar|actually|just|then|shadow|haan|arre|acha|accha)\b[\s,.!-]*|(?:i(?:'?m| am| was)? |i have )?(?:said|asked|asking|telling|told|tell|ask|want|need)(?: you)? to\s+|(?:i (?:think|guess)|for now|maybe|you can|let'?s|also|first)\b[\s,]*(?=\w)|(?:thanks?(?: you)?(?: and thanks?(?: you)?)*(?: so much| a lot)?|(?:that|it)'?s (?:fine|okay|ok|cool|good|great|right|all)|fine|cool|great|nice|perfect|good|got it|done)[.,!]+[\s,.!]*|(?:good|great|nice|cool|perfect)\s+(?=now\b)|(?:can|could|will|would) (?:you|u)\s+)+")
 
 
 def plain(text: str) -> str:
     """The order without the words around it. Everything that is no order stays as it was said."""
     text = re.sub(r"(?i)^(\W*(?:\w+\W+){0,3})(?-i:(Open|Close|Play|Launch|Hide|Show))(?=(?-i:[A-Z]))(?!AI\b|Office|VPN|station|store|GL\b)", r"\1\2 ", text)  # "OpenChrome."
+    text = re.sub(r"(?i)^\W*(?:what )?(?:the |is this )*(?:fuck|hell|heck|shit)\b[^.!?]{0,30}[.!?]+\s+(?=\w)", "", text) if len(text) < 200 else text  # "The fuck is this? Close the tab."
+    text = re.sub(r"(?i)\b(open|close|play|stop|show|hide)( the| this| that| my)? (?:fucking|fuckin|damn|bloody|goddamn) ", r"\1\2 ", text)
     m = AROUND.match(text) if len(text) < 300 else None
     rest = text[m.end():] if m else ""
     text = rest if rest and ORDER.match(rest) and not re.search(r"(?i)\b(?:why|didn'?t)\b", rest) else text
@@ -75,6 +77,7 @@ def plain(text: str) -> str:
 
 
 ORDER = re.compile(r"(?i)^\W*((hey |ok )?shadow\W+)?(please |pls |can you |could you |bro |yaar )*(open|launch|start|play|close|set|turn|send|make|create|remind|add|mute|unmute|increase|decrease|save|delete|cancel|pause|lock|shut ?down|restart|switch|stop|type|click|press|move|rename|copy|put|change|install|minimi[sz]e|maximi[sz]e|log)\b|\b(khol|chala|bhej|laga|band kar|bana|bhej) ?(do|de|dena|dijiye)\b")
+WORKISH = re.compile(r"(?i)\b(?:research\w*|dig(?:ging)? into|look(?:ing)? into|find out|(?:the|your|that) work|summary|updates?|how long|time required|investigat\w+)\b")  # an answer to this is checked before a word of it is said
 SITES = {"youtube": "www.youtube.com", "yt": "www.youtube.com", "google": "www.google.com", "gmail": "mail.google.com", "instagram": "www.instagram.com", "insta": "www.instagram.com", "chatgpt": "chatgpt.com", "gemini": "gemini.google.com", "claude ai": "claude.ai",
          "github": "github.com", "linkedin": "www.linkedin.com", "netflix": "www.netflix.com", "amazon": "www.amazon.in", "flipkart": "www.flipkart.com", "twitter": "x.com", "reddit": "www.reddit.com", "google maps": "maps.google.com", "maps": "maps.google.com",
          "google drive": "drive.google.com", "google classroom": "classroom.google.com", "leetcode": "leetcode.com", "hotstar": "www.hotstar.com", "facebook": "www.facebook.com", "stackoverflow": "stackoverflow.com", "whatsapp web": "web.whatsapp.com", "wikipedia": "en.wikipedia.org"}
@@ -115,7 +118,7 @@ EXPLAIN = re.compile(r"(?i)\b(?:explain|teach|solve|samjha\w*|walk me through)\b
 # Music that is only claimed.
 ROLLING = re.compile(r"(?i)\b(?:music|songs?|playlist|tracks?|beats?)(?:['’]s| is| are) (?:rolling|playing|on|going|blasting)\b|\bkeep the (?:beat|music) going\b")
 HARD = re.compile(r"(?i)\b(?:why|explain|compare|difference|versus|vs|better|best|should i|plan|strategy|advice|advise|suggest|recommend|analy[sz]e|solve|decide|pros and cons|how (?:do|can|should|does|would|to)|what if|figure out|help me|idea|ideas|improve|review|rate|calculate|kyu|kyun|kaise|samjha\w*|bata\w* ki)\b")
-THIS = re.compile(r"(?i)\b(this|these|ye|yeh|is|iss|isme|isko|iska|current) (?:\w+ )?(github|repo|repository|profile|portfolio|video|page|code|error|question|e?mail|article|app|game|website|site|file|pdf|chart|graph|movie|film|show|episode|song|chat|document|doc|problem|window|tab|slide|sheet|table|message|post|comment|program|course|assignment|form|picture|image|design)s?\b|\bwhat am i (looking at|watching|reading)\b|\b(main|mai) kya dekh rah[ai]\b")
+THIS = re.compile(r"(?i)\b(this|these|ye|yeh|is(?! (?:an?|the|not|my)\b)|iss|isme|isko|iska|current) (?:\w+ )?(github|repo|repository|profile|portfolio|video|page|code|error|question|e?mail|article|app|game|website|site|file|pdf|chart|graph|movie|film|show|episode|song|chat|document|doc|problem|window|tab|slide|sheet|table|message|post|comment|program|course|assignment|form|picture|image|design)s?\b|\bwhat am i (looking at|watching|reading)\b|\b(main|mai) kya dekh rah[ai]\b")
 WATCH = re.compile(r"(?i)(?=.*\b(playlist|videos?|lectures?|youtube)\b)(?=.*(how (much|long)|kitn[aei]|time|total|duration|hours?|complete|finish))(?=.*(playlist|\d ?x\b|speed|(this|these|all|saare|ye|yeh) (the )?(youtube )?(videos?|lectures?)))(?!.*\bremind\b)")
 MODEL_ASK = re.compile(r"(?i)\b(which|what|kaun ?sa|konsa|kis)\b.{0,25}\b(model|ai|llm)\b.{0,30}\b(you|using|running|use|ho|hai|on|pe)\b|\b(are you|you'?re|ab|now you|is it|ho kya|back|toh)\b.{0,25}\b(on |using |to )?(groq|gemini|nvidia)\b|\b(groq|gemini|nvidia)\b.{0,20}\b(limit|pe ho|back|kis pe)\b|\bgroq (ya|or) gemini\b")
 # An order to use the laptop with mouse and keyboard, in the owner's own words.
@@ -217,7 +220,7 @@ GROUPS = {
     "phone": ({"text_me"}, r"telegram|\btg\b|\bphone\b|(?:send|text|bhej\w*) (?:it |that |this )?(?:to )?(?:me|mujhe)\b"),
     "apps": ({"message_app"}, r"whats ?app|chat ?gpt|\bgpt\b"),
     "hands": ({"use_laptop"}, r"click|dabao|\btype\b|press|scroll|fill|select|search (for|in|on)|likh|settings?\b|\bchange|use (my|the) (laptop|computer|pc)|on (my|the) (laptop|computer|pc|screen)|do it|kar ?do|play|pause|dark mode|open .* and"),
-    "watch": ({"watch_time", "make_playlist"}, r"playlist|videos?|youtube|lecture|\dx\b|speed"),
+    "watch": ({"watch_time", "make_playlist", "play_video"}, r"playlist|trailer|clip|movie|film|tutorial|videos?|youtube|lecture|\dx\b|speed"),
     "dates": ({"date_save", "date_delete"}, r"birthday|bday|anniversary|important date|exam (?:is|on)"),
     "tracker": ({"track", "life_overview"}, r"\bcig|smok|water|paani|drank|spent|spend|\bpaid\b|expense|rupee|kharch|₹"),
     "owed": ({"money_owed"}, r"\bow(?:e|es|ed)\b|\blent\b|borrow|udhaa?r|paid (?:me )?back|settle|\bdebt|dene (?:hai|h)|lene (?:hai|h)"),
@@ -237,6 +240,8 @@ GROUPS = {
     "work": ({"job_radar", "save_skills"}, r"\bjobs?\b|intern|opening|hiring|skills?\b|career"),
     "life": ({"save_person", "calendar_events", "list_jobs"}, r"calendar|meeting|event|schedule|today|tomorrow|week|\bkal\b|job|intern|interview|friend|brother|sister|mother|father|mom|dad|meet|introduc|person"),
 }
+FILM = re.compile(r"(?i)\b(?:movies?|films?|web ?series|watched|what (?:should|can|do) i watch|recommend\w*|suggest\w*)\b")
+CLAIMS = work.CLAIMS
 URL = re.compile(r"https?://[^\s<>\"')\]]+")
 # Digits alone, or "my PIN is ...", are never treated as conversation.
 PIN_LIKE = re.compile(r"(?i)\s*(?:(?:my |the )?pin(?: is)?[ :=]*)?\d(?:[\s-]?\d){5,11}[\s.]*")
@@ -297,7 +302,7 @@ class Core:
                                   lambda a, ctx: self.reveal("" if a["panel"] == "hide" else a["panel"], ctx.channel), {"panel": {**S, "enum": [*self.PANELS, "hide"]}}, ("panel",), Risk.LOW, taint_safe=True),
                              Tool("delegate", "Give a specialist agent a background task", self._delegate, goal, ("agent", "goal"), Risk.LOW, taint_safe=True),
                              Tool("request_help", "Ask SHADOW Core to have another specialist do part of the work", self._delegate, goal, ("agent", "goal"), Risk.LOW, taint_safe=True))
-        for module in ("google_tools", "youtube", "vision", "browser", "inbox", "watchtime", "hands", "courier", "modes", "orders", "edith", "laptop", "daily", "eyes", "planner", "life", "extras", "basics", "clock", "handy", "board", "gym", "evening", "bunny", "missions", "interview", "spice", "deadlines", "stage", "screen_tools", "jobs"):
+        for module in ("google_tools", "youtube", "vision", "browser", "inbox", "watchtime", "hands", "courier", "modes", "orders", "edith", "laptop", "daily", "eyes", "planner", "life", "extras", "basics", "clock", "handy", "board", "gym", "evening", "bunny", "missions", "interview", "spice", "deadlines", "stage", "screen_tools", "jobs", "work"):
             self.engine.register(*__import__(f"shadow.{module}", fromlist=["build"]).build(self))
         for agent in AGENTS.values():
             self.engine.allow(agent.id, set(agent.tools))
@@ -362,7 +367,7 @@ class Core:
         except RuntimeError:
             return
         if event == "approval":
-            self.spawn(self.notify(f"Approval needed: {row['description']}", True, row, brief=self.PLAIN))
+            self.spawn(self.notify(f"Approval needed: {row['description'].split(', such as')[0]}", True, row, brief=self.PLAIN))
         elif event in ("decided", "finished"):
             # More than one task can wait for the same action.
             for task in self.db.all("SELECT id,checkpoint FROM tasks WHERE status='waiting_approval'"):
@@ -429,6 +434,8 @@ class Core:
         if rows:
             out += "\n\nGoing on lately (use list_tasks for results):\n" + "\n".join(
                 f"- {r['title'][:120]} ({'the owner' if r['agent'] == 'owner' else AGENTS[r['agent']].name if r['agent'] in AGENTS else r['agent']}, {r['status'].replace('_', ' ')})" for r in rows)
+        if lines := self.work.lines():
+            out += "\n\nWork in the background, from your own task list (true; never deny it, never invent progress or a time for it):\n" + "\n".join(lines)
         if (gone := self.db.kv_get("whereabouts", {})) and now - gone["ts"] < 6 * 3600:
             at = dt.datetime.fromtimestamp(gone["ts"], ZoneInfo(self.settings.get("timezone")))
             out += f"\n\nThey {'went out' if gone['out'] else 'came back'} at {at:%I:%M %p}." + ("" if gone["out"] else " They are back now: do not say \"when you're back\" or welcome them again.")
@@ -564,12 +571,17 @@ class Core:
     def _together(self, text: str) -> list[str]:
         """"Turn on the bluetooth and open Chrome": two plain orders, each done and told for itself. Anything less plain stays one sentence."""
         parts = [p.strip(" .!?") for p in re.split(r"(?i)\s*(?:,\s*(?:and\s+)?(?:then\s+|also\s+)?|\s(?:and then|and also|and|then|also|aur)\s)\s*", text.strip(" .!?"))] if len(text) < 200 else []
+        if len(parts) == 1 and (m := re.fullmatch(r"(?i)(.{4,60}?) just ((?:open|show) .{3,30})", parts[0])):
+            parts = [m[1], m[2]]  # "close everything just open yourself"
         if not 2 <= len(parts) <= 4:
             return []
         if re.match(r"(?i)open ", parts[0]):
             parts = [parts[0], *(f"open {p}" if SITE.fullmatch("open " + p.lower()) else p for p in parts[1:])]  # "open Chrome and YouTube in there"
         opens = lambda p: (m := OPEN.fullmatch(p)) and ORDER.match(p) and len((m["a"] or m["b"]).split()) <= 3
-        plain_one = lambda p: bool(clock.parse(p) or laptop.order(p) or CLOSE.fullmatch(p) or SOUND.fullmatch(p) or opens(p) or re.match(r"(?i)(?:open|show|close|hide)\b", p) and self._wants_panel(p.lower()) is not None or any(words.fullmatch(p) for words, *_ in DIRECT) or any(w.fullmatch(p) for w in (orders.CLOSE_SELF, orders.MIN_SELF, orders.MIN, orders.CLOSE_TAB)))
+        plain_one = lambda p: bool(clock.parse(p) or laptop.order(p) or CLOSE.fullmatch(p) or SOUND.fullmatch(p) or opens(p) or re.match(r"(?i)(?:open|show|close|hide)\b", p) and self._wants_panel(p.lower()) is not None or any(words.fullmatch(p) for words, *_ in DIRECT) or any(w.fullmatch(p) for w in (orders.CLOSE_SELF, orders.MIN_SELF, orders.MIN, orders.CLOSE_TAB, orders.CLOSE_ALL)))
+        shot = lambda p: (w := set(re.findall(r"[\w']+", p.lower()))) & {"screenshot", "ss"} and w <= SHOT | FILLER
+        if shot(parts[-1]) and not OPEN_SHOT.fullmatch(text) and all(plain_one(p) for p in parts[:-1]):
+            return [*parts[:-1], "ss"]
         songs = [p for p in parts if not plain_one(p)]
         if songs and (len(songs) > 1 or not self.songs.parse(songs[0]) or any(re.search(r"(?i)youtube|\byt\b|chrome|browser", p) for p in parts)):
             return []  # "open youtube and play ..." is one order
@@ -664,6 +676,10 @@ class Core:
                 self.memory.add_message(channel, principal, "user", text, True)
                 self.memory.add_message(channel, principal, "assistant", told, True)
                 return told
+            if told := await work.direct(self, text, channel, gate):
+                self.memory.add_message(channel, principal, "user", text)
+                self.memory.add_message(channel, principal, "assistant", told, True, True)
+                return told
             if found := await handy.direct(self, text, channel, gate):
                 self.memory.add_message(channel, principal, "user", text, True)
                 self.memory.add_message(channel, principal, "assistant", found[1], True, found[2])
@@ -686,7 +702,7 @@ class Core:
             self.memory.add_message(channel, principal, "user", text)
             self.memory.add_message(channel, principal, "assistant", reply)
             return reply
-        if principal == "owner" and not fed and (m := CLOSE.fullmatch(" ".join(text.split()).strip(" .!?"))):
+        if principal == "owner" and not fed and (m := CLOSE.fullmatch(" ".join(text.split()).strip(" .,!?"))):
             app, kind = (m[2] or m[5]).lower(), (m[3] or m[8] or "").strip().lower()
             one = kind == "tab" and not (m[1] or m[4] or m[7])
             out = await self.engine.request("close_window", {"name": self.settings.get("browser", "chrome") if app == "browser" else app, "only_tab": one}, Context("core", principal, channel, said=text))
@@ -1086,6 +1102,10 @@ class Core:
         ask = [{"role": "system", "content": self.SOLVE}, {"role": "user", "content": args["question"]}]
         return await self.compare({"groq": ask, "gemini": ask}, args["question"])
 
+    def hushed(self) -> bool:
+        """They told her to shut up: for an hour she does not begin to talk or text by herself."""
+        return time.time() < (self.db.kv_get("hush_until", 0) or 0)
+
     def cut(self, principal: str, spoken: str) -> None:
         """The owner interrupted: remember only what they really heard. An answer that was never written down must not land on another one."""
         last = next((m for m in reversed(self.memory.history(principal, 4)) if m["role"] == "assistant" and m["channel"] == "voice"), None)
@@ -1141,7 +1161,7 @@ class Core:
         if principal == "owner" and not fed and len(text) < 160 and BORED.search(text):
             messages[-1] = {**messages[-1], "content": f"{messages[-1]['content']}\n\n(Note from SHADOW itself: they want YOU to carry this. Start something yourself right now, the way a friend would, in two to five short sentences: a what-would-you-do, a tiny mystery to solve together, a bet, a dare, a hot take about something they like, a tease about their day, or a story that is well known to be true. Something else than the last times in this chat, and no list of facts. Do not offer music, films or a choice, and do not ask what they want.)"}
         if purpose == "voice":
-            on_text = spoken = English(on_text) if on_text and not (principal == "owner" and ORDER.search(text)) else None  # after an order nothing is said aloud before it is known to be true
+            on_text = spoken = English(on_text) if on_text and not (principal == "owner" and (ORDER.search(text) or WORKISH.search(text))) else None  # after an order nothing is said aloud before it is known to be true
         if on_text:
             on_text = Unmark(on_text)
         friend = principal == "owner" and not fed and purpose in ("voice", "chat") and len(text) < 300 and not any(p.search(text) for p in (ORDER, DOUBT, KNOW_ME, SCREEN_ASK, WATCH, HARD, gym.ABOUT)) and not MY_SCREEN.fullmatch(text)
@@ -1158,8 +1178,20 @@ class Core:
             messages[-1] = {**messages[-1], "content": f"{messages[-1]['content']}\n\n(Note from SHADOW itself, true: {self.aside})"}
         self.aside = ""
         state = {"messages": messages, "tainted": ctx.tainted, "private": ctx.private, "share": share, "steps": 0, "friend": friend}
+        if principal == "owner" and not fed and len(text) < 300 and FILM.search(text):
+            messages[-1] = {**messages[-1], "content": f"{messages[-1]['content']}\n\n(Note from SHADOW itself: if they want a film or series, name one that really exists and is well liked, with its language and half a sentence why. Never one from this chat that they have seen or turned down, stay with the language and mood they asked for, and never claim to know what they watched. A film has no episodes.)"}
         try:
             outcome = await self._advance("core", state, ctx, purpose, text, on_text)
+            idle = lambda: principal == "owner" and not fed and not self.work.active() and not self._ran(state["messages"][begun:])
+            if outcome.status == "done" and CLAIMS.search(outcome.text) and idle():
+                # "Still digging, give me twenty minutes", and nothing is running at all.
+                state["messages"] += [{"role": "assistant", "content": outcome.text}, {"role": "user", "content": "(Note from SHADOW itself, not from your friend: nothing is running in the background, so you are not working on anything and nothing will be ready later. If they want something looked up or researched, do it now: call web_search and answer, or delegate to the research agent. Otherwise answer again without any claim of working on it and without a time. Do not mention this note.)"}]
+                outcome = await self._advance("core", state, ctx, purpose, text, None)
+                if outcome.status == "done" and CLAIMS.search(outcome.text) and idle():
+                    outcome.text = "Honestly, I'm not working on anything in the background right now. Say do research on it, with the topic, and I really start."
+            if outcome.status == "done" and channel == "telegram" and principal == "owner" and not fed and len(outcome.text) > 40 and not DOUBT.search(text) and any(m["role"] == "assistant" and m["content"].strip() == outcome.text.strip() for m in history[-4:]):
+                state["messages"] += [{"role": "assistant", "content": outcome.text}, {"role": "user", "content": "(Note from SHADOW itself: you sent exactly this a moment ago. Say something new that fits their last message, short. Do not mention this note.)"}]
+                outcome = await self._advance("core", state, ctx, purpose, text, None)
             if outcome.status == "done" and (ORDER.search(text) and not fed and not outcome.text.rstrip().endswith("?") or PROMISE.search(outcome.text) or SAYS_DONE.search(outcome.text) or DOING.match(outcome.text) or PRETEND.search(outcome.text) or NOTHING.match(outcome.text) or (CANT.search(outcome.text) or SHRUG.search(outcome.text)) and not fed) and not any(m["role"] == "tool" for m in state["messages"]):
                 # It promised something without doing it. Once more: do it, or do not say it.
                 state["messages"] += [{"role": "assistant", "content": outcome.text}, {"role": "user", "content": "(Note from SHADOW itself, not from your friend: you gave no real answer, or said you did or will do something, or that it needs approval, but no tool was called, so nothing happened and nothing is waiting. You do have tools for the laptop: opening, closing, windows, sound, screen, files and more; more_tools gives you a group that you do not see. Anything that is on the laptop now can be seen with look_at_screen, also how far another program such as Claude is; then estimate. If they want it, call the tool now, then answer again. Otherwise give the same answer without that claim. Do not mention this note.)"}]
@@ -1214,7 +1246,7 @@ class Core:
             tid = self.tasks.create(text, "core", text, priority=2, source=channel, checkpoint=state, status="waiting_approval", tainted=ctx.tainted)
             self.db.run("UPDATE actions SET task_id=? WHERE task_id IS NULL AND status='pending' AND agent='core'", tid)
             action = self.engine.get(outcome.action_id)
-            return f"I can do that, but I need your approval first: {action['description'][0].lower() + action['description'][1:]}. {'The request with its details follows here.' if channel == 'telegram' else 'The details are in the Approval Centre.'}", ctx.private, ctx.tainted
+            return f"I can do that, but I need your approval first: {action['description'][0].lower() + action['description'][1:].split(', such as')[0]}. {'The request with its details follows here.' if channel == 'telegram' else 'The details are in the Approval Centre.'}", ctx.private, ctx.tainted
         return outcome.text, ctx.private, ctx.tainted
 
     @staticmethod
@@ -1356,6 +1388,7 @@ class Core:
 
     def _wants_panel(self, t: str) -> str | None:
         """The name of a panel, "" to hide them all, or None. Works without any AI."""
+        t = re.sub(r"^(?:(?:okay|ok|yes|yeah|and|now|then|so|good|cool)[, ]+)+(?=(?:open|show|close|hide|bring|pull|please)\b)", "", t)
         t = re.sub(r"^(?:please |can you |could you |will you |now )+|(?: please| now| yaar| na| for me| on (?:the|my) (?:screen|laptop))+$", "", t)
         t = re.sub(r"^((?:open|show) .+?) (?:over )?here$", r"\1", t)
         if m := re.fullmatch(r"(?:(?:okay|ok|yes|yeah|and|now|then|so)[, ]+)*(event calend[ae]r|calend[ae]r|dash ?board)", t):
@@ -1515,6 +1548,8 @@ class Core:
         self.spawn(self._deliver(row, outcome.text, failed)) if row["source"] == "telegram" and not row["parent_id"] else None
         await self.notify(outcome.text if agent == "core" and not failed else f"{'Could not finish' if failed else 'Done'} ({AGENTS[agent].name}): {row['title']}\n\n{outcome.text}", tainted=ctx.tainted,
                           brief=f"A task by {AGENTS[agent].name} {'could not be finished' if failed else 'is done'}.", phone=row["source"] != "telegram")
+        if agent in work.AGENTS_ASKED and not failed and not row["parent_id"]:
+            await self.work.finished(row)
 
     async def _deliver(self, row: dict, text: str, failed: bool) -> None:
         """Work ordered from the phone is answered there, in full."""
@@ -1643,6 +1678,8 @@ class Core:
     async def ping(self, now: dt.datetime | None = None, asked: bool = False) -> None:
         """She texts first, like a friend: at most three times a day, never at night or in the middle of a chat, and less when nobody answers."""
         now = now or dt.datetime.now(ZoneInfo(self.settings.get("timezone")))
+        if not asked and self.hushed():
+            return
         plan = self.db.kv_get("pings", {})
         if plan.get("day") != now.date().isoformat():
             plan = {"day": now.date().isoformat(), "at": sorted(random.uniform(10, 21.5) for _ in range(3)), "unanswered": plan.get("unanswered", 0)}
@@ -1796,7 +1833,7 @@ class Core:
         tasks = [r for r in tasks if not re.match(r"(?i)timer\b", r["title"]) and not (r["agent"] == "owner" and r["deadline"] and r["deadline"] < now.timestamp() - 86400)]  # rung long ago
         due = [r for r in tasks if r["deadline"] and r["deadline"] < day + 3 * 86400]
         jobs = self.db.all("SELECT company,role,status,deadline FROM jobs WHERE status IN ('found','preparing','interview') ORDER BY updated DESC LIMIT 5")
-        night = self.db.all("SELECT title,status FROM tasks WHERE updated>? AND agent!='owner' AND status IN ('done','failed')", day - 12 * 3600)
+        night = self.db.all("SELECT title,status FROM tasks WHERE updated>? AND agent NOT IN ('owner','core') AND status IN ('done','failed')", day - 12 * 3600)
         last = self.db.one("SELECT max(ts) AS ts FROM workouts")
         fresh = [r for r in tasks if r["agent"] == "owner" and r["created"] > day - 86400]
         if fresh:

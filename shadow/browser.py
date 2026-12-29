@@ -9,6 +9,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -127,6 +128,8 @@ def build(core, browser: Browser | None = None) -> list[Tool]:
     async def open_page(a, ctx):
         if getattr(core, "principal", "owner") != "owner":
             raise PermissionError("the browser stays closed in Guest Mode")
+        if re.match(r"(?i)https?://(?:www\.)?(?:google\.[a-z.]+|bing\.com)/(?:search|sorry)", a["url"]):
+            raise ValueError("search pages only show a robot check here. Use web_search instead, then open one of its results")
         await asyncio.to_thread(b.check, a["url"])
         async with b.lock:
             await (await b.page(ctx.agent)).goto(a["url"], timeout=30000, wait_until="domcontentloaded")
