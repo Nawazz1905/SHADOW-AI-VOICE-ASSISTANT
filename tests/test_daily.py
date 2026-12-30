@@ -61,7 +61,7 @@ def test_talk_is_not_a_form(core, text):
 
 def test_urgent_mail_comes_first_and_adverts_are_not_urgent(core):
     assert daily.new_mail(MAILS) == ["🔴 Exam Cell: Hall ticket", "- Shop: Last day: 50% off sale", "- Ravi K: Hi"]
-    assert core.say("check my mail") == "Gmail is not connected yet."
+    assert core.say("check my mail").startswith("Gmail is not connected yet.")
 
 
 def test_city_and_traffic(core):

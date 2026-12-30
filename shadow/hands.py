@@ -176,6 +176,39 @@ class Hands:
         self.user.mouse_event(2, 0, 0, 0, 0)
         self.user.mouse_event(4, 0, 0, 0, 0)
 
+    def held(self, code: int) -> bool:
+        """Is this one key or mouse button down now?"""
+        return bool(self.user.GetAsyncKeyState(code) & 0x8000)
+
+    def under_mouse(self) -> tuple[Thing | None, str, str]:
+        """What lies under the mouse: the button itself, not the picture or the words on it."""
+        spot = self.mouse()
+        self.user.WindowFromPoint.argtypes, self.user.WindowFromPoint.restype = [wintypes.POINT], wintypes.HWND
+        handle = self.user.GetAncestor(wintypes.HWND(self.user.WindowFromPoint(wintypes.POINT(*spot))), 2)
+        text = ctypes.create_unicode_buffer(400)
+        self.user.GetWindowTextW(handle, text, 400)
+        program = self.name(handle)
+        if closed(program, text.value):
+            return None, program, text.value
+        uia, best = self._automation(), None
+        e = uia.ElementFromPoint(wintypes.POINT(*spot))
+        for _ in range(5):
+            if not e:
+                break
+            kind, name = KINDS.get(e.CurrentControlType), " ".join((e.CurrentName or "").split())[:90]
+            if kind and kind != "text" and (name or kind == "field") and kind != "document":
+                r = e.CurrentBoundingRectangle
+                best = Thing(0, kind, name, (r.left, r.top, r.right, r.bottom), "", bool(e.CurrentIsPassword))
+                break
+            e = uia.ControlViewWalker.GetParentElement(e)
+        return best, program, text.value
+
+    def bring_program(self, program: str, title: str) -> bool:
+        """A window of this program, if possible the one with this title."""
+        mine = [(h, t) for h, t in _windows() if t != "SHADOW" and self.name(h) == program]
+        mine.sort(key=lambda w: w[1] != title)
+        return bool(mine) and _to_front(mine[0][0])
+
     def press(self, *codes: int) -> None:
         for code in codes:
             self.user.keybd_event(code, 0, 0, 0)
@@ -398,6 +431,7 @@ def build(core) -> list[Tool]:
                         return await finish(program, title, thing, "click", typed, ctx, so_far())
                     await asyncio.to_thread(hands.click, handle, thing.middle)
                     clicked = thing.name[:60]
+                    core.repeat.last = (time.time(), thing.name)
                     did.append(f"clicked {thing.name[:50] or thing.kind!r}")
                 else:
                     text = str(step.get("text", ""))[:3000]

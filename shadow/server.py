@@ -10,6 +10,7 @@ import os
 import secrets
 import sqlite3
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -33,6 +34,33 @@ class NeedPin(PermissionError):
     """The HUD answers this by asking for the PIN and sending the command again."""
 
 
+def window_there(title: str) -> bool:
+    import ctypes
+    return bool(ctypes.windll.user32.FindWindowW(None, title))
+
+
+def own_windows() -> list[int]:
+    from .hands import BROWSERS
+    from .tools_pc import _program, _windows
+    return [h for h, t in _windows() if t == "SHADOW" and _program(h).removesuffix(".exe") in BROWSERS]
+
+
+def bring_new(old: list[int], seconds: float = 12) -> bool:
+    """A window that was just opened often stays behind the others. The dead ones are closed once the new one is there."""
+    import ctypes
+
+    from .tools_pc import _to_front
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if new := [h for h in own_windows() if h not in old]:
+            for handle in old:
+                ctypes.windll.user32.PostMessageW(ctypes.c_void_p(handle), 0x0010, 0, 0)
+            time.sleep(.3)
+            return _to_front(new[0])
+        time.sleep(.25)
+    return False
+
+
 def front(title: str) -> bool:
     """Bring the window with exactly this title to the front."""
     import ctypes
@@ -42,8 +70,8 @@ def front(title: str) -> bool:
         return False
     if user.IsIconic(ctypes.c_void_p(window)):
         user.ShowWindow(ctypes.c_void_p(window), 9)
-    user.SwitchToThisWindow(ctypes.c_void_p(window), True)
-    return True
+    from .tools_pc import _to_front
+    return _to_front(window)  # looked at afterwards: Windows often refuses the first time
 
 
 def hide(close: bool) -> bool:
@@ -128,9 +156,12 @@ class Server:
 
     def show(self) -> None:
         """Bring the window to the front, or open it."""
-        if self._sockets and front("SHADOW"):
-            return
+        if self._sockets and window_there("SHADOW"):
+            return front("SHADOW")
+        old = own_windows()  # from before a restart: still there, but no longer connected
         self.open_hud()
+        if not os.environ.get("SHADOW_NO_WINDOW"):
+            threading.Thread(target=bring_new, args=(old,), daemon=True, name="window").start()
 
     def open_hud(self) -> None:
         if os.environ.get("SHADOW_NO_WINDOW"):  # automated tests

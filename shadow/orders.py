@@ -227,7 +227,16 @@ NOTHING_NOW = re.compile(r"(?i)\b(?:don'?t|do not) (?:do|start|touch|open) (?:an
 
 # A hello or a thank-you once opened YouTube again, because that was what the chat had been about before.
 SMALL = re.compile(r"(?i)\W*(?:(?:hey|hi+|hello|yo|heya|good (?:morning|afternoon|evening|night)|morning|thanks?(?: you)?|thank u|thx|(?:so|very) much|a lot|shadow|man|bro|yaar|buddy|dude|lol|haha\w*|hehe\w*|love (?:you|ya)|nevermind|never mind|you'?re (?:funny|cute|sweet|the best)|bye)\b\W*)+")
-DEEDS = {"open_app", "open_website", "open_folder", "close_window", "resize_window", "focus_window", "media", "play_song", "play_video", "volume", "brightness", "use_laptop", "browser_open", "mood_music", "power", "theme", "laptop_setting", "show_panel", "message_app", "app_send"}
+DEEDS = {"open_app", "open_website", "open_folder", "close_window", "resize_window", "focus_window", "media", "play_song", "play_video", "volume", "brightness", "use_laptop", "browser_open", "mood_music", "power", "theme", "laptop_setting", "show_panel", "message_app", "app_send", "send_screenshot", "send_photo", "text_me", "edit_picture"}
+# "Cool, thanks." sent the same screenshot a second time.
+GRATEFUL = re.compile(r"(?i)(?=.*\bth(?:anks?|x)\b)\W*(?:(?:ok(?:ay)?|cool|nice|great|good|perfect|awesome|got it|it'?s|that'?s|fine|yeah|yes|yep|thanks?|thank you|thx|so much|a lot|very much|shadow|bro|yaar|buddy|dude|man|you did it)\b\W*)+")
+CANT_SEE = re.compile(rf"(?i){_LEAD}(?:(?:but|no|nope|still|yaar)\W+)*(?:(?:i )?(?:still )?(?:can'?t|cannot|can not|don'?t|do not)(?: still)? see (?:you|yourself|your (?:window|screen|app))|you(?:'?re| are)(?: still)? not (?:open|visible|there|on (?:the |my )?screen)|(?:your|the) (?:window|app) (?:is(?:n'?t| not)|did ?n'?t) (?:open|visible|there))(?: yet| still| anywhere)?{_TAIL}")
+
+
+def just_opened(core, seconds: float = 180) -> bool:
+    """Was her own window the last thing they opened?"""
+    row = core.db.one("SELECT id FROM messages WHERE role='assistant' AND content LIKE 'Here I am%' AND ts>? ORDER BY id DESC LIMIT 1", time.time() - seconds)
+    return bool(row) and not core.db.one("SELECT 1 FROM actions WHERE agent='core' AND tool IN ('open_app','open_website','open_folder','play_song','play_video','focus_window') AND status='done' AND created>?", time.time() - seconds)
 FULL = re.compile(rf"(?i){_LEAD}(?:(?:(?:open|show|make|put) )?(?P<me>{_SELF}) (?:in |on |to |go )?(?:the )?full ?-?screen(?: mode)?|(?:maximi[sz]e|full ?-?screen) (?P<me2>{_SELF})|(?:go |make it |open |open it |put it |maximi[sz]e(?: it| this| the window)?|(?:in|to|on) )*(?:in |on |to )?(?:the )?(?:full ?-?screen(?: mode)?|maximi[sz]e(?: (?:it|this|the window))?)){_TAIL}")
 
 
@@ -236,7 +245,7 @@ def unasked(core, tool: str, args: dict, risk, ctx: Context) -> str:
     said = ctx.said
     if not said:  # not from a chat: a button, a routine or the program itself
         return ""
-    if tool in DEEDS and SMALL.fullmatch(said):
+    if tool in DEEDS and (SMALL.fullmatch(said) or GRATEFUL.fullmatch(said)):
         return "that is only for when the owner asks for it in their own words. They only greeted or thanked you: answer that, and do not mention this"
     if tool in ("open_website", "browser_open") and re.search(r"(?i)^(?:https?://)?(?:[\w-]+\.)*example\.(?:com|org|net)\b", str(args.get("url", ""))) and "example." not in said.lower():
         return "that address is made up. Use a real one, or say that there is none"
@@ -292,8 +301,12 @@ async def windows(core, text: str, channel: str) -> str | None:
         shift, new = bool(m["shift"]) or (m["way"] or "").lower() in ("previous", "last") or bool(m["re"]), bool(m["re"]) or (m["key"] or "").lower() == "t"
         await asyncio.to_thread(core.hands.press, 0x11, *([0x10] if shift else []), 0x54 if new else 0x09)
         return ("Brought the last closed tab back." if shift else "New tab.") if new else "Went to the tab before." if shift else "Next tab."
+    if CANT_SEE.fullmatch(text) and core.show_window and just_opened(core):
+        up = await asyncio.to_thread(core.show_window)
+        await window_up()
+        return "Now I should be in front of you." if up is not False else "Windows keeps me behind the other window. Click my icon in the taskbar once, then I'm there."
     if m := FULL.fullmatch(text):
-        me = bool(m["me"] or m["me2"])
+        me = bool(m["me"] or m["me2"]) or just_opened(core)
         if me and core.show_window:
             await asyncio.to_thread(core.show_window)
             await window_up()

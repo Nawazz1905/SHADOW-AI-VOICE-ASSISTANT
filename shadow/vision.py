@@ -101,7 +101,8 @@ def build(core) -> list[Tool]:
     async def send_screenshot(a, ctx):
         from PIL import ImageGrab
         bot, core.looked_at = phone(), time.time()
-        tell_here("I sent a picture of this screen to your phone, as asked there.")
+        if ctx.channel == "telegram":  # at the laptop they hear it from her anyway
+            tell_here("I sent a picture of this screen to your phone, as asked there.")
         try:
             image = await asyncio.to_thread(ImageGrab.grab)
         except OSError:

@@ -52,6 +52,10 @@ Voice   Telegram   HUD / floating core
 | "I want jobs in the cloud field" | Openings in that field, now and every morning |
 | "Play the trailer of Andhadhun", "play the first one" | The video on YouTube |
 | "Close everything and open yourself" | Closes your windows; terminals and Claude stay |
+| "Keep clicking save registration until it goes through" | Presses it again and again, with a limit, and never a button that pays, sends or deletes |
+| "Watch me do this, call it attendance", then "do attendance" | Learns your clicks once and repeats them; passwords are skipped |
+| "Turn my idea into a client pitch" | A one-page Word file with prices to start from and honest risks |
+| "Open Chrome and read my recent mails" | Reads the list from the Gmail page |
 | "Start showcase" / "stop showcase" | She presents herself, private things hidden |
 | "Test the New Year countdown" | A preview; the real one starts at 11:50 PM on 31 December |
 | "Play my workout playlist", "wake me at 7", "open my calendar" | Everyday orders |

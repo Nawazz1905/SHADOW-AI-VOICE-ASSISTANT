@@ -47,6 +47,11 @@ NOISE = re.compile(r"(?i)^\W*(?:(?:grazie(?: a tutti| mille)?|gracias|merci(?: b
 HUM = re.compile(r"(?i)^\W*(?:(?:m+[ -]?h+m+|h+m+|m+m+|u+g+h+|a+r+g+h+)\W*)+$")
 # "Can you please shut the fuck up for a while?", "I asked you to shut up, not thank you": silence at once, until her name is said again.
 SHUSH = re.compile(r"(?i)^(?!.*\b(?:don'?t|never|do not|he|she|they|him|her|them)\b)\W*(?:[\w']+\W+){0,7}?shut (?:(?:the \w+ )?up|your mouth)\b(?!\W*(?:and|then)\b)[^?]{0,45}\??\W*$")
+# "Shadow, chill, I'm not talking with you", "I'll let you know when I need you": they are with somebody else.
+NOT_YOU = re.compile(r"(?i)^(?!.*\b(?:why|remind|because)\b)(?=.{4,130}$)(?:.*\b(?:i'?m|i am|i was|we'?re|we are) not (?:talking|speaking) (?:to|with) (?:you|u)\b.*|.*\b(?:i'?m|i am) (?:talking|speaking) (?:to|with) (?:someone|somebody|my|him|her|them|another)\b.*|.*\bi(?:'?ll| will) (?:talk|speak)(?: (?:to|with) (?:you|u))? later\b.*|.*\bi(?:'?ll| will) (?:let you know|call you|tell you|ping you|ask you) (?:when|if|once) i need\b.*|\W*(?:(?:shadow|just|please|ok|okay|yaar|hey)\W+)*(?:chill|relax|not you)(?: (?:out|now|shadow|yaar|bro))*\W*)$")
+LET_ME = re.compile(r"(?i)^(?=.{4,90}$).*\b(?:wait|hold on|ruko|one second|no)\b.*\b(?:let me (?:complete|finish|talk|speak)|i'?m not (?:done|finished))\b.*$")
+# Speech recognition writes Telugu or murmuring in letters nobody here uses.
+FOREIGN = re.compile(r"[\u0370-\u052F\u0590-\u05FF\u0E00-\u0E7F\u1100-\u11FF\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]")
 THANKS = re.compile(r"(?i)^\W*thank(?:s| you)(?: (?:so|very) much)?\W*$")
 # Measured on 51 wake phrases in 4 voices: 50 heard, none falsely in 89 s of similar speech.
 WAKE = "▁SHA D OW :1.0 #0.15 @SHADOW\n▁HE Y ▁SHA D OW :1.0 #0.15 @SHADOW"
@@ -404,6 +409,7 @@ class Voice:
         self.timing: dict = {}       # how long the last answer took, in seconds
         self.last_owner = None       # was the last voice the owner's?
         self._unsure = -1e9          # when she last asked for a sentence again
+        self._cuts = 0               # answers in a row they talked over
         self._thanked = -1e9         # when she last answered a thank-you
         self._sure = -1e9            # when a voice was last surely theirs
         self._other = -1e9           # when it was last somebody else's
@@ -818,7 +824,7 @@ class Voice:
         self.last_owner = mine
         understood = time.monotonic()
         text = heard["text"].strip()
-        if heard.get("noise") or NOISE.match(text) or HUM.match(text) and not (self.talk and self.talk.fed.rstrip().endswith("?")) or INVENTED.match(text) and loudness(samples) < -48:
+        if heard.get("noise") or len(FOREIGN.findall(text)) > len(text) / 4 or NOISE.match(text) or HUM.match(text) and not (self.talk and self.talk.fed.rstrip().endswith("?")) or INVENTED.match(text) and loudness(samples) < -48:
             text = ""  # speech recognition makes things up when it gets near-silence
         if mine is not True and (words(text) and words(text) in (words(HINT) - {"shadow"}, words(hint) - {"shadow"}) or paused and not self.by_name and INVENTED.match(text)):
             text = ""  # what recognition writes for a noise; the first is its own hint coming back
@@ -867,12 +873,22 @@ class Voice:
             if hasattr(self.core, "db"):
                 self.core.db.kv_set("hush_until", time.time() + 3600)
             return "ok"  # and no listening for more: only her name brings her back
+        if NOT_YOU.match(text) and not showing:
+            return "ok"
+        if LET_ME.match(text):
+            return "answered"  # she only listens
+        self._cuts = self._cuts + 1 if paused and not self.by_name else 0
+        if later and self._cuts > 2 and not showing and not re.search(r"(?i)\?|\b(?:you|your|shadow|tell me)\b", text) and not self.core.is_order(text):
+            self._cuts = 0
+            return "ok"  # three answers in a row talked over: they are talking to somebody else
         if THANKS.match(text) and mine is not True:  # too short to know whose it was; "shut up" has come out like this too
             again, self._thanked = time.monotonic() - self._thanked < 120, time.monotonic()
             if not again:
                 await self.speak("Anytime.")
             return "answered"
         if QUIET.match(text) and getattr(self.core, "clock", None) and self.core.clock.hush() or QUIET.match(text) and (paused or not re.fullmatch(r"(?i)\W*(?:stop|cancel|wait)\W*", text)):
+            if (job := getattr(self.core, "hands_job", None)) and not job.done():
+                job.cancel()
             return "answered"  # "stop stop stop" when nothing is being said wants silence, not an answer
         if GOODBYE.match(text):
             await self.speak("Bye for now.")
@@ -888,7 +904,7 @@ class Voice:
         if getattr(self.core, "interview", None) and self.core.interview.session("voice"):
             await asyncio.sleep(2)  # a real answer has pauses for thinking
         elif OPEN_END.search(text):
-            await asyncio.sleep(0.6)  # they probably go on
+            await asyncio.sleep(1.4 if re.search(r"(?:\.\.\.|…)\s*$", text) else 0.6)  # they probably go on
         return await self._answer(text, principal, ended, understood)
 
     async def _answer(self, text: str, principal: str, ended: float, understood: float) -> str:

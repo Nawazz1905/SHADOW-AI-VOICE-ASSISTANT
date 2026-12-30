@@ -30,6 +30,20 @@ def no_real_window_is_moved(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_real_browser_tab_is_opened(monkeypatch):
+    """A test once opened Gmail in the owner's own Chrome."""
+    import subprocess
+    real = subprocess.Popen
+
+    class Popen(real):
+        def __init__(self, args, *a, **k):
+            if isinstance(args, (list, tuple)) and any(str(x).lower().startswith(("http://", "https://")) for x in args):
+                raise OSError("no browser in tests")
+            super().__init__(args, *a, **k)
+    monkeypatch.setattr(subprocess, "Popen", Popen)
+
+
+@pytest.fixture(autouse=True)
 def no_job_site_is_asked(monkeypatch):
     from shadow import jobs
 
