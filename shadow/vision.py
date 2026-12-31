@@ -102,11 +102,11 @@ def build(core) -> list[Tool]:
         from PIL import ImageGrab
         bot, core.looked_at = phone(), time.time()
         if ctx.channel == "telegram":  # at the laptop they hear it from her anyway
-            tell_here("I sent a picture of this screen to your phone, as asked there.")
+            tell_here("Your phone asked for a picture of this screen.")  # before it is taken; whether it worked is told there
         try:
             image = await asyncio.to_thread(ImageGrab.grab)
         except OSError:
-            raise RuntimeError("the screen cannot be captured now; the laptop is probably locked") from None
+            raise RuntimeError("Windows doesn't let me take a picture of this screen now. Either the laptop is locked, or an app such as an exam window blocks it") from None
         await bot.deliver("screen.jpg", _jpeg(image), True)
         return "The screenshot was sent to the owner's phone."
 

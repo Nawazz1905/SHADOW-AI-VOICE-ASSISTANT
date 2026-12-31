@@ -12,12 +12,14 @@ import time
 from zoneinfo import ZoneInfo
 
 from .actions import Tool
-from . import orders
+from . import orders, report
 from .gateway import NoProvider
 from .security import unmark, wrap_untrusted
 
 log = logging.getLogger("shadow.work")
 _R = r"\bresearch(?:es|ing|ed)?\b"
+# "Make a word document of that research", "send me the pdf of the report".
+AS_FILE = re.compile(r"(?is)(?=.*\b(?:make|create|give|send|convert|turn|put|export|need|want|share)\b)(?=.*\b(?:word|docx?|pdf|documents?|files?)\b)(?=.*\b(?:(?:that|this|the|your|last) (?:\w+ )?(?:research|report|findings)|research (?:you|report))\b).{8,160}")
 PAPER = re.compile(r"(?i)\bresearch (?:papers?|proposal|intern\w*|project|methodology|scholar|fellow\w*|assistant)\b|\bmy research\b")
 ORDERED = r"\b(?:i|that i|which i) (?:just |had |have |already )?(?:gave|give|given|assigned|asked|told)\b"
 _STATE = r"\b(?:updates?|status|progress|done|finish\w*|complete[d]?|ready|results?|summary|report|found|find out|far|going|happened|time|long|show|where|tell me)\b"
@@ -27,6 +29,8 @@ ABOUT_IT = re.compile(rf"(?is)(?=.*{_R})(?=.*(?:{_STATE}|{ORDERED}|\b(?:that|the
 LOOSE = re.compile(r"(?i)\W*(?:(?:okay|ok|so|and|now|hey|shadow|but|cool|well|just|can you|could you|please|why did you do)\W+)*(?:(?:any|quick|a|the|what'?s the|what is the|give me (?:a|an|the)|show me (?:a|an|the)) ?(?:quick |new |latest )?updates?|(?:the )?(?:approx\w*|estimated)\W+(?:how much )?time\b.*|how (?:much (?:more )?time|long|far)\b.*|(?:give|show|tell|read) (?:me )?(?:the |a |your )?(?:quick |short |whole |full )?(?:summary|report|results?|plan|findings)\b.*|show me the work\b.*|what did you (?:find|get)(?: out)?|(?:is|are) (?:it|you|that) (?:done|finished|ready|complete)(?: yet| with (?:it|that))?|(?:you said )?i asked you to do (?:it|that|this|some\w*)\b.*)\W*")
 FULL = re.compile(r"(?i)\b(?:whole|full|complete|entire|send|telegram|phone)\b.{0,40}\b(?:it|report|plan|research|thing|summary|findings|results?|telegram|phone)\b")
 # "I want you to do a little bit of research on ..."
+# "a proper report on cloud jobs by morning" is a research too, whatever it is called.
+REPORT_ON = re.compile(r"(?is)(?=.*\b(?:make|write|do|create|prepare|need|want|give|get)\b)(?=.*\b(?:proper|detailed|professional|full|deep|complete|research)\b[^.?!]{0,30}\breports?\b[^.?!]{0,12}\b(?:on|about|of|for)\b).*")
 START = re.compile(rf"(?is)(?=.*\b(?:do|doing|start|run|carry out|need|want)\b(?:(?!\b(?:did|don'?t|not)\b).){{0,70}}{_R}).*|\W*(?:(?:hey|ok|okay|shadow|please|can you|could you|now|and|so)\W+)*research\s+(?!is\b|was\b|has\b)\w.*")
 NOT_START = re.compile(rf"(?i)\b(?:did|didn'?t|have|has) (?:you|u|i)\b|\b(?:don'?t|do not|stop|cancel) (?:do|start|the|your|that|any|re)|^\W*(?:why|how did|what|when|where|who|is|was|are|were)\b|{ORDERED}|\b(?:how|where) (?:do|can|to) (?:i|we) (?:do|start) {_R}")
 DEEP = re.compile(r"(?i)\b(?:proper\w*|deep(?:ly|er)?|thorough\w*|detailed|each and every|every (?:possible|single)|overnight|tomorrow|tonight|by (?:the )?morning|while i(?:'?m)? (?:sleep\w*|asleep)|take your time|chat ?gpt|gemini|claude|reddit)\b")
@@ -155,7 +159,7 @@ class Work:
             await gate("delegate")  # they may still go on talking; nothing begins twice
         self.talked = time.time()
         self.db.kv_set("research_topic", {"text": goal, "ts": time.time()})
-        if DEEP.search(text):
+        if DEEP.search(text) or REPORT_ON.fullmatch(text):
             if self.mission().get("status") in ("waiting", "running"):
                 return await self.story(text, channel)
             return self.core.missions.begin(goal, not LATER.search(text))
@@ -165,7 +169,31 @@ class Work:
         ask = f"{goal}\n\n(These are the owner's own words, perhaps spoken; names may be misheard, so search for what fits. Look at three sources at least, then write a clear plan they can follow, with links. The program itself brings your answer to them.)"
         self.core.tasks.create(goal, "research", goal, source=channel, checkpoint={"messages": [{"role": "user", "content": ask}], "tainted": False, "private": False, "urls": [], "steps": 0})
         self.core._wake.set()
-        return "On it, I'm searching the web now. It usually takes 3 to 5 minutes, and the result comes to your Telegram. For a deep one with ChatGPT and Gemini, say do a proper research."
+        return "On it, I'm searching the web now. It usually takes 3 to 5 minutes, and the result comes to your Telegram. For a full report with ChatGPT and Gemini, as Word and PDF, say do a proper research."
+
+    async def as_file(self) -> str:
+        """The last research as Word and PDF, here and on the phone."""
+        from pathlib import Path
+        m, last = self.mission(), next((r for r in self.tasks(24 * 14) if r["status"] == "done" and r["agent"] == "research"), None)
+        if m.get("status") == "done" and m.get("paths") and (not last or m.get("ended", 0) >= last["updated"]):
+            paths = [Path(p) for p in m["paths"] if Path(p).is_file()]
+        elif last:
+            body = unmark(last["result"] or "")
+            title = re.search(r"(?m)^#\s+(.{4,110})$", body)
+            paths = await report.files(self.core.settings, title[1].strip("* ") if title else " ".join(last["title"].split())[:70], "", re.sub(r"(?m)^#\s+.*\n?", "", body))
+        else:
+            return "I have no finished research yet. Tell me the topic, like: do a proper research on cloud jobs for freshers."
+        if not paths:
+            return "The research is there, but I couldn't make the files just now."
+        sent, bot = False, self.core.telegram
+        if getattr(bot, "state", "") == "connected" and self.core.auth.devices():
+            try:
+                for p in paths:
+                    await bot.deliver(p.name, p.read_bytes(), False, "Your research report")
+                sent = True
+            except Exception as exc:
+                log.warning("the report files did not reach the phone: %s", type(exc).__name__)
+        return f"Here it is as {' and '.join({'.docx': 'Word', '.pdf': 'PDF'}[p.suffix] for p in paths)}, in your SHADOW files folder{' and on your Telegram' if sent else ''}: {paths[0].stem}."
 
     async def finished(self, row: dict) -> None:
         """Said aloud when they are there; the whole text has gone to the phone already."""
@@ -193,7 +221,9 @@ async def direct(core, text: str, channel: str, gate=None) -> str:
         if w.mission().get("status") in ("waiting", "running") or any(r["status"] not in ("done", "failed") for r in w.tasks()):
             return first + await w.story(text, channel)
         return first + await w.start(text + " properly", channel, gate) if w.topic("") else ""
-    if START.fullmatch(text) and not NOT_START.search(text):
+    if len(text) < 260 and AS_FILE.fullmatch(text) and not re.search(rf"(?i){_R} (?:on|about|into)\b", text):
+        return await w.as_file()
+    if START.fullmatch(text) and not NOT_START.search(text) or REPORT_ON.fullmatch(text) and not NOT_START.search(text) and not re.search(r"(?i)\b(?:evening|weekly|status|bug|mission|sales|lab|weather)\b[^.]{0,8}report", text):
         return await w.start(text, channel, gate)
     if len(text) < 260 and (ABOUT_IT.fullmatch(text) or w.hot() and LOOSE.fullmatch(text)):
         return await w.story(text, channel)

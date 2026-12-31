@@ -538,9 +538,11 @@ class Server:
         self.core.audit.log("owner", "voice.changed", **{k: v for k, v in a.items() if k != "cmd"})
 
     def do_wake(self, a):
-        on = not (self.core.settings.get("voice.wake_enabled") and not self.core.settings.get("voice.muted"))
+        on = not (self.core.settings.get("voice.wake_enabled") and not self.core.settings.get("voice.muted") and not self.core.silent())
         if on and self.core.principal != "owner":
             raise PermissionError("Guest Mode is on; the microphone can only be turned off")
+        if on:
+            self.core.db.kv_set("silent_until", 0)  # the button counts more than a mute from the phone
         self.do_voice({"wake_enabled": on, "muted": not on})
         return on
 

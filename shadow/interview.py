@@ -39,7 +39,7 @@ class Interview:
             q = (await self._model(ASK.format(role=role, n=1, of=ROUNDS, level=LEVELS[0], before="none"), 200)).strip('" ')[:400]
         except NoProvider as exc:
             return f"I can't play the interviewer right now: {exc.reason}."
-        self.db.kv_set("interview", {"role": role, "phone": channel == "telegram", "at": time.time(), "q": q, "log": []})
+        self.db.kv_set("interview", {"role": role, "phone": channel == "telegram", "at": time.time(), "began": time.time(), "q": q, "log": []})
         return f"Boss fight: {role}. {ROUNDS} rounds, and it gets harder every time. Say stop to run away.\n\nRound 1, {LEVELS[0]}. {q}"
 
     async def answer(self, text: str, channel: str) -> str:
@@ -67,6 +67,8 @@ class Interview:
             return f"I lost my notes for a second. Give me that answer once more. {s['q']}"
         score = 0 if skipped else score
         s["log"].append({"q": s["q"], "score": score, "fix": str(got.get("fix") or "")[:220]})
+        if prep := getattr(self.core, "prep", None):  # kept, so that progress over many interviews can be seen
+            prep.note("interview", s["role"], str(round(s.get("began", 0))), s["q"], "(no answer)" if skipped else text, score, str(got.get("fix") or ""))
         good, fix = str(got.get("good") or "").strip(" .")[:140], str(got.get("fix") or "").strip(" .")[:220]
         told = ("Skipped, 0 of 10. " if skipped else f"{score} of 10. " + (f"Good: {good}. " if good and score >= 4 else "")) + (f"Better: {fix}." if fix else "")
         following = str(got.get("next") or "").strip()[:400]

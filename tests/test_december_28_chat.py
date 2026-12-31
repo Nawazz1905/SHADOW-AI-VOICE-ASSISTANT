@@ -140,17 +140,18 @@ def test_a_playlist_really_reaches_the_phone(core, monkeypatch):  # noqa: F811
     assert out.status != "done" and fake.status != "done" and len(got) == 2 and TO_PHONE.search("I'll push the playlist straight to your phone")
 
 
-def test_a_resume_invents_nothing(core):  # noqa: F811
+def test_a_resume_invents_nothing(core, monkeypatch, tmp_path):  # noqa: F811
     core.db.kv_set("jobs_last", [JOB])
     assert "need your resume" in say(core, "tailor my resume for job one")
     item = core.inbox._add("Kabir resume.txt", RESUME.encode())
     core.inbox._done(item, RESUME, "text")
     made = []
 
-    async def request(tool, args, ctx, **k):
-        made.append((tool, args))
-        return NS(status="done", text="Made it and sent it to the owner's phone.", action_id="")
-    core.engine.request = request
+    async def create(settings, name, kind, content, cover=None):
+        made.append((name, {"content": content}))
+        (tmp_path / f"r.{kind}").write_bytes(b"x")
+        return tmp_path / f"r.{kind}"
+    monkeypatch.setattr("shadow.documents.create", create)
     honest = json.dumps({"resume": f"# Kabir Rao\n{RESUME}", "changes": ["Python first"], "missing": ["Django", "PostgreSQL"]})
     lie = json.dumps({"resume": f"# Kabir Rao\n{RESUME}\n- Built 40 sites with Django", "changes": [], "missing": []})
     asked = brain(core, lie, honest)

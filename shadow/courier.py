@@ -123,7 +123,7 @@ class Clipboard:
 
 def reply_only(page: str) -> str:
     """Without the page's own buttons under the answer."""
-    page = page.replace("\ufffc", "")
+    page = re.sub(r"\A\s*(?:(?:Copy prompt|Edit prompt|Show thinking)[ \t]*(?:\n|$)\s*)+", "", page.replace("\ufffc", ""))
     return re.sub(r"(?s)(?:^|\n)\s*(?:(?:Feedback|Read aloud|Share|Copy|Copy response|Good response|Bad response|More actions|Latest response|Add files and more)[ \t]*(?=\n|$)|Is this conversation helpful|ChatGPT can make mistakes|Ask ChatGPT|Ask anything).*", "", page).strip()[:2500]
 
 
@@ -256,19 +256,33 @@ class Courier:
         hands, box = self.core.hands, await self._composer(handle, app)
         if not box:
             raise RuntimeError("I couldn't find the message box, so I sent nothing")
-        if box.value.strip():
+        flat = lambda t: re.sub(r"\W+", "", t)[:150]
+        mine = self.core.db.kv_get("typed_unsent", "") or ""
+        if box.value.strip() and not (mine and len(flat(box.value)) > 20 and mine.startswith(flat(box.value))):
             raise RuntimeError("there is already an unsent draft in that box, so I touched nothing. Send or clear it first")
         await self._still(handle)
+        if box.value.strip():  # what she typed herself earlier and could not send; nothing of the owner's
+            await asyncio.to_thread(hands.click, handle, box.middle)
+            await asyncio.to_thread(hands.press, 0x11, 0x41)
+            await asyncio.to_thread(hands.press, 0x2E)
+            await asyncio.sleep(1)
+            box = await self._composer(handle, app)
+            if not box or box.value.strip():
+                raise RuntimeError("my own old text is still in that box, so I typed nothing")
+        self.core.db.kv_set("typed_unsent", flat(text))
         await asyncio.to_thread(hands.click, handle, box.middle)
         await asyncio.sleep(0.4)
         for n, line in enumerate(text.splitlines()):
             if n:
                 await asyncio.to_thread(hands.press, 0x10, 0x0D)  # a new line, not sending
             await asyncio.to_thread(hands.write, line)
-        await asyncio.sleep(0.8)
-        now = await self._composer(handle, app)
-        flat = lambda t: re.sub(r"\W+", "", t)[:150]
-        if not now or flat(now.value) != flat(text[:200])[:len(flat(now.value))] or not now.value.strip():
+        for _ in range(8):  # Gemini shows it later than the others
+            await asyncio.sleep(0.8)
+            now = await self._composer(handle, app)
+            if now and now.value.strip() and flat(now.value) == flat(text[:200])[:len(flat(now.value))]:
+                self.core.db.kv_set("typed_unsent", "")
+                break
+        else:
             raise RuntimeError("the text did not arrive in the box as it should, so I did not send it. Something may be left in the box")
 
     async def _button(self, handle: int, names: str, seconds: float):

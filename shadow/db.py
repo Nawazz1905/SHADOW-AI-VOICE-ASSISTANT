@@ -91,6 +91,20 @@ MIGRATIONS = [
     """
     UPDATE workouts SET exercise=replace(exercise, '-', ' ') WHERE exercise LIKE '%-%';
     """,
+    # The career assistant. mail_from = the page on which the address is published; an address without one is never written to.
+    """
+    ALTER TABLE jobs ADD COLUMN jd TEXT NOT NULL DEFAULT '';
+    ALTER TABLE jobs ADD COLUMN applied TEXT NOT NULL DEFAULT '';
+    ALTER TABLE jobs ADD COLUMN follow TEXT NOT NULL DEFAULT '';
+    ALTER TABLE jobs ADD COLUMN contact TEXT NOT NULL DEFAULT '';
+    ALTER TABLE jobs ADD COLUMN mail TEXT NOT NULL DEFAULT '';
+    ALTER TABLE jobs ADD COLUMN mail_from TEXT NOT NULL DEFAULT '';
+    CREATE TABLE resumes(id TEXT PRIMARY KEY, label TEXT NOT NULL, text TEXT NOT NULL, path TEXT NOT NULL DEFAULT '', job TEXT NOT NULL DEFAULT '', created REAL NOT NULL);
+    CREATE TABLE mails(id TEXT PRIMARY KEY, job TEXT NOT NULL, kind TEXT NOT NULL, addr TEXT NOT NULL, source TEXT NOT NULL DEFAULT '', subject TEXT NOT NULL, body TEXT NOT NULL, path TEXT NOT NULL DEFAULT '', status TEXT NOT NULL, created REAL NOT NULL, sent REAL NOT NULL DEFAULT 0);
+    CREATE TABLE answers(id INTEGER PRIMARY KEY, ts REAL NOT NULL, kind TEXT NOT NULL, topic TEXT NOT NULL, part TEXT NOT NULL DEFAULT '', q TEXT NOT NULL, said TEXT NOT NULL DEFAULT '', score REAL NOT NULL, fix TEXT NOT NULL DEFAULT '');
+    CREATE INDEX answers_ts ON answers(kind, ts);
+    CREATE TABLE steps(id TEXT PRIMARY KEY, track TEXT NOT NULL, n INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, how TEXT NOT NULL DEFAULT '', done REAL NOT NULL DEFAULT 0);
+    """,
 ]
 
 

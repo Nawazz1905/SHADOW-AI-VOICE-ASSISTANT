@@ -10,7 +10,10 @@ Shadow is a voice-first personal AI assistant for Windows that talks like a frie
 - **Teaches on a whiteboard.** "Teach me this" turns a topic, or the question on your screen, into a drawn lesson: automata, parsing tables, trees. Say "next", "go back" or "why?".
 - **Circle and ask.** Press Ctrl+Alt+A, draw a box around anything on the screen and ask about it. Only that part is looked at.
 - **Live subtitles.** "Turn on subtitles" puts English text over a video in another language, a few seconds behind. It uses the laptop's sound, never the microphone.
-- **Job radar.** Each morning she sends new internships and first jobs that fit your skills, with a short reason. She can tailor your resume to an opening without inventing anything, and interview you for it. She never applies for you.
+- **Job radar.** Each morning she sends new internships and first jobs that fit your skills, with a short reason. Openings come from public feeds and from companies' own career pages, and she looks again whether each is still open.
+- **Career assistant.** Reviews your resume, reads job descriptions, tailors a resume per job, writes mails to HR, cover letters and LinkedIn notes, fills in application forms, tracks applications and follow-ups. You see every mail in full, and nothing goes out without your yes.
+- **Placement coach.** Practice questions that adapt to your weak areas, mock interviews with a history, cloud roadmaps, a week plan and a weekly career report.
+- **Research reports.** "Make a proper report on ..." gives a Word file and a PDF with a cover, sections, tables and numbered sources.
 - **Showcase mode.** She introduces herself to visitors, shows how she works and answers questions, while everything private stays hidden.
 - **Runs your day.** Planner, reminders, timers, event calendar, assignments, workouts, water, spending, habits and flashcards.
 - **Works from your phone.** Through your own private Telegram bot: ask questions, get screenshots, send orders, approve requests.
@@ -45,8 +48,16 @@ Voice   Telegram   HUD / floating core
 | "Let me circle something" or Ctrl+Alt+A | Draw a box, then type or say your question |
 | "Telugu subtitles" / "stop subtitles" | Live English subtitles; naming the language helps |
 | "My skills are Python and Java", "find jobs for me" | Openings that fit, with links |
-| "Tailor my resume for job one" | A Word file made only from facts in the resume you sent her, plus what is missing |
+| "Check my resume", or paste a job description | What to fix; what they want and how well you match |
+| "Tailor my resume for job one" | Word and PDF, made only from facts in the resume you sent her, plus what is missing |
 | "Interview me for job one" | A practice interview with scores |
+| "Mail HR for job one" | Finds the published address, writes the mail, attaches the resume, shows you everything and asks once |
+| "Apply for job one" | Fills in the form and leaves your questions and the submit button to you |
+| "I applied to Example Labs for the cloud role", "show my applications" | The tracker, with a follow-up reminder after a week |
+| "Practise SQL", "what are my weak areas?" | Five questions, checked twice before you get them |
+| "Show my cloud security roadmap", "make a placement plan" | Steps, projects and certificates; tasks in your planner |
+| "Make a proper report on ... by morning" | A professional report as Word and PDF, with sources |
+| "Mute yourself, I'm writing an exam" | On the laptop she neither listens nor speaks until you say unmute |
 | "Send me a chill playlist" | A YouTube playlist link on your phone |
 | "Do some research on solar panels", "what's the update?" | Searches the web in the background; progress comes from the real task list |
 | "I want jobs in the cloud field" | Openings in that field, now and every morning |
@@ -88,7 +99,11 @@ Run the tests with `.venv\Scripts\python.exe check.py`.
 - Free models have limits and make mistakes, so replies can be slow or wrong at times. Lessons about automata and parsing traces are checked by the program, other lessons only by a second AI.
 - Subtitles are a rough help, not a transcript. Hindi worked well in tests; Telugu usually gives the meaning but gets some lines wrong.
 - While subtitles are on, short pieces of the laptop's sound go to the speech provider. They stop by themselves after three hours, or after six quiet minutes.
-- Job listings come from the public feeds of [Himalayas](https://himalayas.app) and [Remotive](https://remotive.com).
+- Job listings come from the public feeds of [Himalayas](https://himalayas.app) and [Remotive](https://remotive.com), and from the public career feeds of about forty companies.
+- HR mails need your own Gmail connection. She uses only addresses that are published, never guesses one, and sends at most ten a day.
+- A second AI checks resumes, letters and mails against your own facts. It catches a lot, not everything, so read them before you say yes.
+- She does not operate LinkedIn, Naukri and similar sites, does not solve CAPTCHAs and never logs in for you.
+- Reports are only as good as the pages they cite. Check prices and dates that matter to you.
 - This is a personal project, built for one Windows laptop. It has not been tested on others.
 
 ## Credits

@@ -192,27 +192,34 @@ def test_a_mission_from_goal_to_report(pal, monkeypatch, tmp_path):
             raise RuntimeError("Gemini isn't signed in")
         return "Internships open in January. " * 8
 
-    async def web(q):
-        return "Result (https://x.example): text"
+    async def gather(searches, seen, most=4):
+        return [seen.setdefault("https://x.example/a", {"title": "Internships 2027", "url": "https://x.example/a", "text": "Applications open in January and cost 500 rupees. " * 4})]
 
-    async def create(settings, name, kind, content):
-        (tmp_path / "m.docx").write_text(content, "utf8")
-        return tmp_path / "m.docx"
+    async def create(settings, name, kind, content, cover=None):
+        (tmp_path / f"m.{kind}").write_text(content, "utf8")
+        return tmp_path / f"m.{kind}"
     pal.courier.ask = ask
-    monkeypatch.setattr(pal.missions, "_web", web)
+    monkeypatch.setattr(missions.report, "gather", gather)
+    real = asyncio.sleep
+    monkeypatch.setattr(missions.asyncio, "sleep", lambda s: real(0))
     monkeypatch.setattr(pal.missions, "_taken", lambda: False)
-    monkeypatch.setattr(missions.documents, "create", create)
+    monkeypatch.setattr(missions.report.documents, "create", create)
 
     async def yes(*a):
         return True
     pal.awake.begin = pal.awake.end = yes
     pal.say("mission mode")
     assert "11:30 PM" in pal.say("find the best summer internships and prepare my application")
-    pal.replies = [json.dumps(["q one", "q two", "q three"]), "# Internships\n\n## In short\nApply in January.\n\n## What I found\n" + "Facts. " * 60]
+    part = "Applications open in January [1]. The fee is 500 rupees [1], and a coach costs 98765 rupees [7]. " + "They want a resume and a short letter from every student [2]. " * 9
+    pal.replies = [json.dumps({"title": "Summer internships", "sections": [{"heading": f"Part {n}", "question": f"What about {n}?", "search": ["x"]} for n in "ABC"]}),
+                   *[r for _ in "ABC" for r in (part, part, json.dumps({"search": []}))],
+                   json.dumps({"subtitle": "For students", "summary": "Apply in January [1].", "findings": ["The fee is 500 rupees [1]."], "recommendations": ["Apply early, places go fast."], "plan": [{"when": "This week", "what": "Write the letter"}], "limits": "Dates may move."})]
     asyncio.run(pal.missions.run())
     s = pal.missions.state
-    assert s["status"] == "done" and [p["from"] for p in s["parts"]] == ["chatgpt"] * 3 and asked.count("gemini") == 1 and s["by"] == ["ChatGPT"]
-    assert "Researched with ChatGPT, web search" in (tmp_path / "m.docx").read_text("utf8") and "Apply in January" in pal.say("mission report")
+    assert s["status"] == "done" and [p["from"] for p in s["parts"]] == ["chatgpt"] * 3 and asked.count("gemini") == 1 and s["by"] == ["ChatGPT"] and len(s["paths"]) == 2
+    text = (tmp_path / "m.docx").read_text("utf8")
+    assert "with ChatGPT, web search" in text and "Apply in January" in pal.say("mission report") and "98765" not in text and "[7]" not in text
+    assert "## 1. Part A" in text and "| This week | Write the letter |" in text and "[1] Internships 2027. x.example. https://x.example/a" in text
     pal.at = THU + dt.timedelta(days=1)
     pal.missions.tick()
     assert pal.missions.state["told"]

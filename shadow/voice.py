@@ -67,7 +67,7 @@ CALLED = re.compile(r"(?i)^\s*(hey|hi|hello|ok(ay)?)?[\s,]*(shadow|shado|शै�
 NEARBY = 0.18  # below this, small talk is a video or somebody in the room who set her off by accident; only an order is still asked about
 DOUBT = 0.3  # likeness from which it may well be the owner, a little further away or with only a few words. Synthetic voices reached 0.28
 OTHER_FOR = 120  # seconds after somebody else spoke in which a sound too short to judge counts as theirs too
-MISHEARD = ((re.compile(r"(?i)^\W*(?:okay |ok |shadow |now |and )*love the (pc|laptop|computer)\W*$"), r"Lock the \1."), (re.compile(r"(?i)\b(open|close|start|launch|hide|play)(claude|chrome|youtube|whats ?app|telegram|spotify|yourself|notepad|dashboard)\b"), r"\1 \2"), (re.compile(r"(?i)\b(close|hide|minimi[sz]e|open|show|quit|exit|shut) (?:your|you're|you|ur) ?(?:cell|sell|self|selves|sales?|shelf)\b"), r"\1 yourself"), (re.compile(r"(?i)\b(open|close|start|launch|minimi[sz]e) (?:the )?(?:claudet?|clawde?|cloud|clored|clawed|claud|clod|klaude?)(?= *(?:[.,!?]|$|and\b|app\b|tab\b|window\b))"), r"\1 Claude"),
+MISHEARD = ((re.compile(r"(?i)^\W*(?:open )?(?:chat|cha|chad|chart|t|j|g|c)?[ .-]?gpt ?\.? ?com\W*$"), "Open ChatGPT."), (re.compile(r"(?i)^\W*(?:okay |ok |shadow |now |and )*love the (pc|laptop|computer)\W*$"), r"Lock the \1."), (re.compile(r"(?i)\b(open|close|start|launch|hide|play)(claude|chrome|youtube|whats ?app|telegram|spotify|yourself|notepad|dashboard)\b"), r"\1 \2"), (re.compile(r"(?i)\b(close|hide|minimi[sz]e|open|show|quit|exit|shut) (?:your|you're|you|ur) ?(?:cell|sell|self|selves|sales?|shelf)\b"), r"\1 yourself"), (re.compile(r"(?i)\b(open|close|start|launch|minimi[sz]e) (?:the )?(?:claudet?|clawde?|cloud|clored|clawed|claud|clod|klaude?)(?= *(?:[.,!?]|$|and\b|app\b|tab\b|window\b))"), r"\1 Claude"),
             (re.compile(r"(?i)\b(open|close|start|launch|minimi[sz]e) (?:the )?(?:(?:class|google) )?(?:cr[ou]ma?e?|kr[ou]me?|chr[ou]m|crown|chrome)\b"), r"\1 Chrome"), (re.compile(r"(?i)^\W*(?:clus|clos|cloth|clo[sz]e)(?:c|k|ch)r[ou]me?\W*$"), "Close Chrome."), (re.compile(r"(?i)^\W*(?:code|cod|goot|could) ?mor?ning?\b"), "Good morning"), (re.compile(r"(?i)\bcalender\b"), "calendar"), (re.compile(r"(?i)\bcla(?:wde|udet|wed|wd)\b"), "Claude"), (re.compile(r"(?i)^halo\b"), "Hello"), (re.compile(r"(?i)\b(?:chat|child|chad|chart)[ ,.-]{0,2}g[ .]?[pb][ .]?t+\b"), "ChatGPT"), (re.compile(r"(?i)\bbook ?(?:my ?show|mess your|miss your|my so)\b"), "BookMyShow"), (re.compile(r"(?i)\b(open|close|show|hide) (the )?clock\.com\b"), r"\1 \2clock"))
 CODE = re.compile(r"(?<![/.\w@-])(?=[A-Za-z_-]*\d)(?=[\d_-]*[A-Za-z])[\w-]{10,}(?![/.@]\w)")  # inner numbers such as tsk_3f9a...; nobody wants them read aloud
 OWN_MIC, WORN = re.compile(r"(?i)array|realtek|internal|built.?in"), re.compile(r"(?i)head|buds|pods|hands.?free|bluetooth|usb")
@@ -467,6 +467,8 @@ class Voice:
 
     async def speak(self, text: str) -> None:
         """Say something that is already complete."""
+        if self.quiet:
+            return
         self.interrupt()
         talk = self.talk = Talk(self)
         self.core.emit("core", "speaking")
@@ -487,7 +489,11 @@ class Voice:
     @property
     def wanted(self) -> bool:
         conf = self.core.settings.get("voice")
-        return conf["wake_enabled"] and not conf["muted"] and not self.core.engine.locked
+        return conf["wake_enabled"] and not conf["muted"] and not self.core.engine.locked and not self.quiet
+
+    @property
+    def quiet(self) -> bool:
+        return bool(hasattr(self.core, "silent") and self.core.silent())
 
     async def run(self) -> None:
         """Hold the microphone only while the wake word is switched on."""
@@ -877,6 +883,8 @@ class Voice:
             return "ok"
         if LET_ME.match(text):
             return "answered"  # she only listens
+        if later and not showing and not self.by_name and self._elsewhere(text, heard.get("language", "")):
+            return "ok"  # she was not called, and this is a talk in another language with somebody else
         self._cuts = self._cuts + 1 if paused and not self.by_name else 0
         if later and self._cuts > 2 and not showing and not re.search(r"(?i)\?|\b(?:you|your|shadow|tell me)\b", text) and not self.core.is_order(text):
             self._cuts = 0
@@ -908,6 +916,8 @@ class Voice:
         return await self._answer(text, principal, ended, understood)
 
     async def _answer(self, text: str, principal: str, ended: float, understood: float) -> str:
+        if self.quiet:  # muted from the phone while this was being understood
+            return "ok"
         self.state, first = "answering", 0.0
         self.interrupt()
         talk, waiting = Talk(self), []
@@ -985,6 +995,13 @@ class Voice:
         self._unsure = time.monotonic()
         await self.speak("I'm not sure that was you. Say it once more, a little closer?")
         return True
+
+    def _elsewhere(self, text: str, language: str) -> bool:
+        """Said without her name while she still listened, in a language that is only spoken with other people here. An order counts in any language."""
+        if re.search(r"(?i)shadow|\u0c37\u0c3e\u0c21\u0c4b|\u0936\u0948\u0921\u094b", text) or self.core.is_order(text):
+            return False
+        letters = re.findall(r"[^\W\d_]", text)
+        return bool(letters) and (len(re.findall(r"[\u0980-\u0DFF]", text)) > len(letters) / 3 or language.lower() in ("telugu", "te", "kannada", "kn", "tamil", "ta", "malayalam", "ml", "gujarati", "gu", "punjabi", "pa", "bengali", "bn"))
 
     def _stranger(self, samples: np.ndarray) -> bool:
         """Clearly somebody else. False when in doubt, when no voice is enrolled, or while she shows herself to visitors."""

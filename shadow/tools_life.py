@@ -94,7 +94,7 @@ def build(services) -> list[Tool]:
             db.run("UPDATE jobs SET url=COALESCE(?,url), status=COALESCE(?,status), deadline=COALESCE(?,deadline), notes=COALESCE(?,notes), updated=?, tainted=max(tainted,?) WHERE id=?",
                    a.get("url"), a.get("status"), a.get("deadline"), a.get("notes"), now, int(ctx.tainted), old["id"])
             return "Updated the tracked job."
-        db.run("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?)", new_id("job"), a["company"], a["role"], a.get("url", ""), a.get("status", "found"), a.get("deadline", ""), a.get("notes", ""), now, now, int(ctx.tainted))
+        db.run("INSERT INTO jobs(id,company,role,url,status,deadline,notes,created,updated,tainted) VALUES(?,?,?,?,?,?,?,?,?,?)", new_id("job"), a["company"], a["role"], a.get("url", ""), a.get("status", "found"), a.get("deadline", ""), a.get("notes", ""), now, now, int(ctx.tainted))
         return "Added to the job tracker."
 
     def save_person(a, ctx):
@@ -121,7 +121,7 @@ def build(services) -> list[Tool]:
         Tool("body_history", "Past measurements and nutrition", body_history, {"metric": S}, private=True),
         Tool("save_job", "Add or update a job in the tracker", save_job, {"company": S, "role": S, "url": S, "status": {**S, "enum": JOB_STATUS}, "deadline": S, "notes": S},
              ("company", "role"), Risk.LOW, taint_safe=True),
-        Tool("list_jobs", "Show tracked jobs", lambda a, c: fenced(db.all("SELECT * FROM jobs ORDER BY updated DESC LIMIT 50"), "No jobs tracked."), private=True),
+        Tool("list_jobs", "Show tracked jobs", lambda a, c: fenced(db.all("SELECT id,company,role,url,status,deadline,notes,applied,follow,contact,mail,tainted FROM jobs ORDER BY updated DESC LIMIT 50"), "No jobs tracked."), private=True),
         Tool("save_person", "Remember someone the owner introduced, once they agree", save_person, {"name": S, "relationship": S, "context": S}, ("name", "relationship"), Risk.LOW),
         Tool("notify_owner", "Send the owner a short update", notify, {"message": S}, ("message",), Risk.LOW, taint_safe=True),
     ]

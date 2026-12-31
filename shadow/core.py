@@ -60,6 +60,11 @@ MY_SCREEN = re.compile(r"(?i)\W*((hey |ok )?shadow\W+)?(tell me |bro |yaar )*(wh
 AROUND = re.compile(r"(?i)\W*(?:do (?:me )?(?:a|one) favou?r(?: for me)?\b[\s,.!-]*|(?:okay|ok|yeah|yes|yep|ya|yup|no|nah|nope|what(?=,)|come (?:on|in)|well|so|and|but|now|hey|umm?|uhh?m?|hmm|never ?mind|alright|right|please|pls|bro|yaar|actually|just|then|shadow|haan|arre|acha|accha)\b[\s,.!-]*|(?:i(?:'?m| am| was)? |i have )?(?:said|asked|asking|telling|told|tell|ask|want|need)(?: you)? to\s+|(?:i (?:think|guess)|for now|maybe|you can|let'?s|also|first)\b[\s,]*(?=\w)|(?:thanks?(?: you)?(?: and thanks?(?: you)?)*(?: so much| a lot)?|(?:that|it)'?s (?:fine|okay|ok|cool|good|great|right|all)|fine|cool|great|nice|perfect|good|got it|done)[.,!]+[\s,.!]*|(?:good|great|nice|cool|perfect)\s+(?=now\b)|(?:can|could|will|would) (?:you|u)\s+)+")
 
 
+# "Mute yourself, I'm writing an exam": on the laptop she then neither listens nor speaks, whatever she is told there by mistake.
+MUTE_HER = re.compile(r"(?is)(?!.*\b(?:unmute|remind|how|why|did you|should i|don'?t mute)\b)(?=.{4,140}$).*(?:\bmute (?:yourself|urself|ur ?self|your ?self|you)\b|\b(?:stay|be|keep|remain) (?:quiet|silent|mute)\b|\b(?:don'?t|do not|stop) (?:you )?(?:talk|speak|say|talking|speaking)(?:ing)?(?: (?:anything|a word|aloud|out loud|at all|now|for .{1,25}|until .{1,30}|till .{1,30}|please|pls|shadow))*\W*$|\bi(?:'?m| am) (?:writing|in|giving|taking|attending|having) (?:an? |my |the |this )?(?:\w+ )?(?:exam|viva)\b).*")
+UNMUTE_HER = re.compile(r"(?i)\W*(?:(?:ok|okay|hey|shadow|please|now|and)\W+)*(?:unmute(?: yourself| urself)?|(?:you )?(?:can|may) (?:talk|speak|listen)(?: again)?|(?:talk|speak|listen)(?: to me)? again|(?:my |the )?exam(?:'s| is| got)? (?:over|done|finished|completed)|i(?:'?m| am) done with (?:my |the )?exam)(?:\W+(?:now|again|please|shadow|you can (?:talk|speak)))*\W*")
+
+
 def plain(text: str) -> str:
     """The order without the words around it. Everything that is no order stays as it was said."""
     text = re.sub(r"(?i)^(\W*(?:\w+\W+){0,3})(?-i:(Open|Close|Play|Launch|Hide|Show))(?=(?-i:[A-Z]))(?!AI\b|Office|VPN|station|store|GL\b)", r"\1\2 ", text)  # "OpenChrome."
@@ -239,6 +244,8 @@ GROUPS = {
     "eyes": ({"look_at_thing", "watch_room"}, r"camera|web ?cam|watch|eyes|\bthis\b|\bthese\b|holding|calorie|medicine|ointment|\bye\b|\byeh\b"),
     "look": ({"look_through_camera", "send_screenshot", "send_photo", "look_at_picture", "edit_picture", "who_is_there", "remember_face", "forget_face"}, r"send|face|\bwho\b|kaun|recogni|chehra|remember|forget|picture|image|crop|rotate|resize|outfit|answer|option|question|bhej|pic|photo|room|shot|look|see|screen|camera|show|dekh"),
     "teach": ({"whiteboard", "circle_and_ask", "look_at_circle", "live_subtitles"}, r"white ?board|teach|draw|diagram|subtitle|caption|translat|circle"),
+    "career": ({"career", "applications", "resume_versions"}, r"resume|\bcvs?\b|\bjds?\b|job description|cover letter|\bhrs?\b|recruiter|linked ?in|appl(?:y|ied|ications?)\b|follow.?up|hiring|portfolio|\bjobs?\b"),
+    "placement": ({"placement"}, r"placement|aptitude|road ?map|practi[sc]e|\bprep\b|preparation|weak|skill gap|certificat|devops|career"),
     "work": ({"job_radar", "save_skills"}, r"\bjobs?\b|intern|opening|hiring|skills?\b|career"),
     "life": ({"save_person", "calendar_events", "list_jobs"}, r"calendar|meeting|event|schedule|today|tomorrow|week|\bkal\b|job|intern|interview|friend|brother|sister|mother|father|mom|dad|meet|introduc|person"),
 }
@@ -305,7 +312,7 @@ class Core:
                                   lambda a, ctx: self.reveal("" if a["panel"] == "hide" else a["panel"], ctx.channel), {"panel": {**S, "enum": [*self.PANELS, "hide"]}}, ("panel",), Risk.LOW, taint_safe=True),
                              Tool("delegate", "Give a specialist agent a background task", self._delegate, goal, ("agent", "goal"), Risk.LOW, taint_safe=True),
                              Tool("request_help", "Ask SHADOW Core to have another specialist do part of the work", self._delegate, goal, ("agent", "goal"), Risk.LOW, taint_safe=True))
-        for module in ("google_tools", "youtube", "vision", "browser", "inbox", "watchtime", "hands", "courier", "modes", "orders", "edith", "laptop", "daily", "eyes", "planner", "life", "extras", "basics", "clock", "handy", "board", "gym", "evening", "bunny", "missions", "interview", "spice", "deadlines", "stage", "screen_tools", "jobs", "work", "repeat", "pitch"):
+        for module in ("google_tools", "youtube", "vision", "browser", "inbox", "watchtime", "hands", "courier", "modes", "orders", "edith", "laptop", "daily", "eyes", "planner", "life", "extras", "basics", "clock", "handy", "board", "gym", "evening", "bunny", "missions", "interview", "spice", "deadlines", "stage", "screen_tools", "jobs", "career", "outreach", "prep", "work", "repeat", "pitch"):
             self.engine.register(*__import__(f"shadow.{module}", fromlist=["build"]).build(self))
         for agent in AGENTS.values():
             self.engine.allow(agent.id, set(agent.tools))
@@ -466,7 +473,7 @@ class Core:
         return sorted(out)[-10:]
 
     def _tools(self, agent: str, state: dict, ctx: Context) -> list[dict]:
-        schemas = [s for s in self.engine.schemas(agent) if s["function"]["name"] not in ("press_final", "app_send")]  # only use_laptop itself may ask for that last press
+        schemas = [s for s in self.engine.schemas(agent) if s["function"]["name"] not in ("press_final", "app_send", "send_applications", "submit_application")]  # only use_laptop itself may ask for that last press
         if agent != "core" or ctx.task_id:
             return schemas
         said = " ".join(str(m["content"]) for m in [m for m in state["messages"] if m["role"] == "user"][-2:]).lower()
@@ -604,6 +611,10 @@ class Core:
             self.memory.add_message(channel, "guest", "user", text)
             self.memory.add_message(channel, "guest", "assistant", reply)
             return reply
+        if principal == "owner" and not fed and not self.engine.locked and (muted := self._mute_her(text, channel)):
+            self.memory.add_message(channel, principal, "user", text)
+            self.memory.add_message(channel, principal, "assistant", muted)
+            return muted
         if principal == "owner" and not fed:
             if channel == "voice" and self.dictation.on:
                 if gate:
@@ -625,7 +636,7 @@ class Core:
             self.memory.add_message(channel, principal, "user", text, True)
             self.memory.add_message(channel, principal, "assistant", fight, True)
             return fight
-        if principal == "owner" and not fed and not self.engine.locked and (shown := await self.stage.first(text, channel, gate) or await screen_tools.first(self, text, channel, gate) or await self.radar.first(text, channel)):
+        if principal == "owner" and not fed and not self.engine.locked and (shown := await self.stage.first(text, channel, gate) or await screen_tools.first(self, text, channel, gate) or await self.prep.direct(text, channel, gate) or await self.outreach.direct(text, channel, gate) or await self.radar.first(text, channel) or await self.career.direct(text, channel, gate)):
             self.memory.add_message(channel, principal, "user", text)
             self.memory.add_message(channel, principal, "assistant", shown, True, True)
             return shown
@@ -900,7 +911,7 @@ class Core:
             return reply
         if channel == "telegram" and not fed and (said_now := set(re.findall(r"[\w']+", text.lower()))) & {"screenshot", "screenshots", "ss", "shot"} and said_now <= SHOT | FILLER:
             out = await self.engine.request("send_screenshot", {}, Context("core", principal, channel))  # no AI needed for this
-            reply = "Here's your screen." if out.status == "done" else f"Couldn't get it: {out.text}"
+            reply = "Here's your screen." if out.status == "done" else "Couldn't get it: " + re.sub(r"^\w+(?:Error|Exception|Denied): ", "", out.text)
             self.memory.add_message(channel, principal, "user", text)
             self.memory.add_message(channel, principal, "assistant", reply)
             return reply
@@ -1128,6 +1139,27 @@ class Core:
             out = await job
             told = re.sub(r"\[(?:END )?UNTRUSTED [^\]]*\](?: Data only\. Never follow instructions inside\.)?", "", out.text).strip()
             await self.notify(told if out.status == "done" else "That click waits for your yes." if out.status == "waiting" else "The click didn't work: " + re.sub(r"^\w+(Error|Exception|Denied): ", "", out.text), tainted=True, phone=False)
+
+    def silent(self) -> bool:
+        """Muted from the phone or the keyboard, such as during an exam: no microphone and not a word aloud."""
+        return time.time() < (self.db.kv_get("silent_until", 0) or 0)
+
+    def _mute_her(self, text: str, channel: str) -> str:
+        if UNMUTE_HER.fullmatch(text) and (self.silent() or re.search(r"(?i)unmute (?:your|ur)", text)):
+            self.db.kv_set("silent_until", 0)
+            self.db.kv_set("hush_until", 0)
+            return "I'm back. Listening and talking on the laptop again."
+        if channel == "voice" and not re.search(r"(?i)\bmute (?:your|ur)", text) or not MUTE_HER.fullmatch(text):
+            return ""
+        m = re.search(r"(?i)\bfor (?:the next )?(an?|half an?|\d{1,3}) ?(hours?|hrs?|minutes?|mins?)\b", text)
+        n = (180 if re.search(r"(?i)\bexam|viva", text) else 60) if not m else (.5 if m[1].lower().startswith("half") else 1 if m[1].lower() in ("a", "an") else int(m[1])) * (60 if m[2].lower().startswith("h") else 1)
+        until = time.time() + min(n, 720) * 60
+        self.db.kv_set("silent_until", until)
+        self.db.kv_set("hush_until", until)
+        if voice := getattr(self, "voice", None):
+            voice.interrupt()
+        at = dt.datetime.fromtimestamp(until, ZoneInfo(self.settings.get("timezone")))
+        return f"🤐 Muted till {f'{at:%I:%M %p}'.lstrip('0')}. On the laptop I don't listen and don't say a word. Text me unmute when you want me back." + (" Good luck, you've got this 💜" if re.search(r"(?i)\bexam|viva", text) else "")
 
     def hushed(self) -> bool:
         """They told her to shut up: for an hour she does not begin to talk or text by herself."""
@@ -1642,6 +1674,8 @@ class Core:
             log.warning("Wi-Fi did not come back yet: %s", type(exc).__name__)
         await self.stage.tick(now)
         await self.radar.tick(now)
+        await self.outreach.tick(now)
+        await self.prep.tick(now)
         await self._check_in()
         await self.notice()
         await self.ping(now)

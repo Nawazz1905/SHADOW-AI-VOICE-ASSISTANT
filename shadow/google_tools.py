@@ -17,6 +17,7 @@ import aiohttp
 from .actions import Risk, Tool
 
 S, I = {"type": "string"}, {"type": "integer"}
+GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me"
 SCOPES = {
     "gmail": ["https://www.googleapis.com/auth/gmail.modify"],
     "calendar": ["https://www.googleapis.com/auth/calendar.events"],
@@ -155,8 +156,20 @@ class Google:
             raise ConnectionError(f"Google answered {response.status}: {text[:300]}")
         return json.loads(text) if text else {}
 
+    async def mail_file(self, to: str, subject: str, body: str, path=None) -> str:
+        """One mail with a file. Only for outreach.py, after the owner's yes; not a tool, so no model can choose the file."""
+        if not re.fullmatch(r"[^@\s,<>]+@[^@\s,<>]+\.[^@\s,<>]+", to) or re.search(r"[\r\n]", subject):
+            raise ValueError("give exactly one plain email address")
+        message = EmailMessage()
+        message["To"], message["Subject"] = to, subject
+        message.set_content(body)
+        if path:
+            if path.suffix != ".pdf" or not path.is_file():
+                raise ValueError("the resume file is not there any more")
+            message.add_attachment(path.read_bytes(), maintype="application", subtype="pdf", filename=re.sub(r" 20\d\d-\d\d-\d\d \d{6}(?=\.pdf$)", "", path.name))  # HR sees no time stamp
+        return (await self.api("gmail", "POST", f"{GMAIL}/messages/send", json={"raw": base64.urlsafe_b64encode(message.as_bytes()).decode()}))["id"]
 
-GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me"
+
 CALENDAR = "https://www.googleapis.com/calendar/v3/calendars/primary/events"
 
 

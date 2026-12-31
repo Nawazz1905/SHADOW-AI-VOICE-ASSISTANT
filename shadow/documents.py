@@ -87,7 +87,164 @@ def _rows(content: str) -> list[tuple[str, list[list[str]]]]:
     return sheets or [("Sheet1", [r for r in csv.reader(io.StringIO(content.strip())) if r])]
 
 
-def _docx(content: str, path: Path) -> None:
+INK, SHADE = "3B1F6B", "EEE9F7"  # her purple, dark enough for print
+
+
+def _field(para, code: str, shown: str = "1") -> None:
+    """Something Word works out itself, such as a page number."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    for kind in ("begin", "code", "separate", "shown", "end"):
+        run = para.add_run(shown if kind == "shown" else "")
+        if kind == "code":
+            part = OxmlElement("w:instrText")
+            part.set(qn("xml:space"), "preserve")
+            part.text = code
+        elif kind != "shown":
+            part = OxmlElement("w:fldChar")
+            part.set(qn("w:fldCharType"), kind)
+        else:
+            continue
+        run._r.append(part)
+
+
+def _link(para, text: str, url: str) -> None:
+    from docx.opc.constants import RELATIONSHIP_TYPE
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import RGBColor
+    run = para.add_run(text)
+    run.font.color.rgb, run.font.underline = RGBColor(0x5B, 0x2F, 0xB5), True
+    link = OxmlElement("w:hyperlink")
+    link.set(qn("r:id"), para.part.relate_to(url, RELATIONSHIP_TYPE.HYPERLINK, is_external=True))
+    link.append(run._r)
+    para._p.append(link)
+
+
+def _rich(para, text: str) -> None:
+    """Bold words and links that can be clicked."""
+    for part in re.split(r"(\*\*.+?\*\*)", text):
+        bold = part.startswith("**") and len(part) > 4
+        part = part[2:-2] if bold else part
+        at = 0
+        for m in re.finditer(r"\[([^\]]+)\]\((https?://[^\s)]+)\)|(https?://[^\s)\]]+[^\s)\].,;])", part):
+            if m.start() > at:
+                para.add_run(bare(part[at:m.start()])).bold = bold
+            _link(para, m[1] or m[3], m[2] or m[3])
+            at = m.end()
+        if part[at:]:
+            para.add_run(bare(part[at:])).bold = bold
+
+
+def _shade(cell, colour: str) -> None:
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    fill = OxmlElement("w:shd")
+    for key, value in (("val", "clear"), ("color", "auto"), ("fill", colour)):
+        fill.set(qn(f"w:{key}"), value)
+    cell._tc.get_or_add_tcPr().append(fill)
+
+
+def _styled(content: str, path: Path, cover: dict) -> None:
+    """A report with cover, contents, page numbers and references, or a resume on plain pages that hiring software can read."""
+    import docx
+    from docx.enum.table import WD_TABLE_ALIGNMENT
+    from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_BREAK
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Cm, Pt, RGBColor
+    doc, resume, ink = docx.Document(), bool(cover.get("resume")), RGBColor.from_string(INK)
+    page = doc.sections[0]
+    page.page_width, page.page_height = Cm(21), Cm(29.7)
+    page.left_margin = page.right_margin = Cm(1.9 if resume else 2.4)
+    page.top_margin = page.bottom_margin = Cm(1.6 if resume else 2.3)
+    for name, size, before, after in (("Normal", 10.5, 0, 3 if resume else 7), ("Title", 20 if resume else 30, 0, 4), ("Heading 1", 12 if resume else 17, 9 if resume else 20, 3 if resume else 6), ("Heading 2", 11 if resume else 13, 5 if resume else 12, 2 if resume else 4), ("Heading 3", 11, 6, 2)):
+        style = doc.styles[name]
+        style.font.name, style.font.size = "Calibri", Pt(size)
+        for key in ("w:asciiTheme", "w:hAnsiTheme", "w:eastAsiaTheme", "w:cstheme"):
+            style.element.rPr.rFonts.attrib.pop(qn(key), None)
+        style.paragraph_format.space_before, style.paragraph_format.space_after = Pt(before), Pt(after)
+        if name != "Normal":
+            style.font.color.rgb, style.font.bold = ink, True
+            style.paragraph_format.keep_with_next = True
+        else:
+            style.paragraph_format.line_spacing = 1.0 if resume else 1.15
+    parts = blocks(content)
+    if not resume:
+        doc.core_properties.title, doc.core_properties.author = cover["title"], "Shadow"
+        page.different_first_page_header_footer = True
+        for _ in range(7):
+            doc.add_paragraph()
+        tag = doc.add_paragraph().add_run("RESEARCH REPORT")
+        tag.font.size, tag.font.bold, tag.font.color.rgb = Pt(11), True, RGBColor(0x8B, 0x5C, 0xF6)
+        doc.add_paragraph(cover["title"], style="Title")
+        if cover.get("subtitle"):
+            doc.add_paragraph().add_run(cover["subtitle"]).font.size = Pt(14)
+        doc.add_paragraph().add_run(f"Prepared by Shadow, {cover.get('date', '')}").font.color.rgb = RGBColor(0x66, 0x66, 0x70)
+        doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
+        doc.add_paragraph().add_run("Contents").font.size = Pt(17)
+        doc.paragraphs[-1].runs[0].font.bold, doc.paragraphs[-1].runs[0].font.color.rgb = True, ink
+        for kind, value in parts:
+            if kind == "h" and value[0] == 2:
+                doc.add_paragraph(bare(value[1])).paragraph_format.space_after = Pt(4)
+        doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
+        head = page.header.paragraphs[0].add_run(cover["title"])
+        head.font.size, head.font.color.rgb = Pt(9), RGBColor(0x66, 0x66, 0x70)
+        foot = page.footer.paragraphs[0]
+        foot.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        foot.add_run("Page ")
+        _field(foot, "PAGE")
+        foot.add_run(" of ")
+        _field(foot, "NUMPAGES")
+    fresh, count = True, 0
+    for kind, value in parts:
+        if kind == "h":
+            level = value[0]
+            doc.add_paragraph(bare(value[1]), style="Title" if level == 1 else f"Heading {min(level - 1, 3)}")
+            if resume and level == 2:
+                line, edge = OxmlElement("w:pBdr"), OxmlElement("w:bottom")
+                for key, v in (("val", "single"), ("sz", "6"), ("space", "1"), ("color", INK)):
+                    edge.set(qn(f"w:{key}"), v)
+                line.append(edge)
+                doc.paragraphs[-1]._p.get_or_add_pPr().append(line)
+        elif kind == "table" and value:
+            width = max(map(len, value))
+            table = doc.add_table(rows=0, cols=width, style="Table Grid")
+            table.alignment = WD_TABLE_ALIGNMENT.CENTER
+            for n, row in enumerate(value):
+                cells = table.add_row().cells
+                for cell, text in zip(cells, row):
+                    para = cell.paragraphs[0]
+                    para.paragraph_format.space_after = Pt(2)
+                    _rich(para, text)
+                    for run in para.runs:
+                        run.font.size, run.font.bold = Pt(9.5), run.font.bold or n == 0
+                for cell in cells if n == 0 else ():
+                    _shade(cell, SHADE)
+                props = table.rows[-1]._tr.get_or_add_trPr()
+                props.append(OxmlElement("w:cantSplit"))
+                if n == 0:
+                    props.append(OxmlElement("w:tblHeader"))
+            doc.add_paragraph().paragraph_format.space_after = Pt(4)
+        elif kind == "code":
+            doc.add_paragraph().add_run(value).font.name = "Consolas"
+        else:
+            numbered = kind == "li" and value[0]
+            # Word goes on counting through the whole document, so the numbers are written out.
+            count = (count + 1 if numbered and not fresh else 1) if numbered else 0
+            para = doc.add_paragraph(style="List Bullet" if kind == "li" and not numbered else None)
+            if numbered:
+                para.paragraph_format.left_indent, para.paragraph_format.first_line_indent = Cm(0.8), Cm(-0.6)
+                para.add_run(f"{count}. ")
+            _rich(para, value[1] if kind == "li" else value)
+        fresh = not (kind == "li" and value[0])
+    doc.save(str(path))
+
+
+def _docx(content: str, path: Path, cover: dict | None = None) -> None:
+    if cover:
+        _styled(content, path, cover)
+        return
     import docx
     doc = docx.Document()
     for kind, value in blocks(content):
@@ -190,7 +347,34 @@ def _pptx(content: str, path: Path) -> None:
     deck.save(str(path))
 
 
-def to_html(content: str) -> str:
+REPORT_CSS = """@page{size:A4;margin:22mm 22mm 20mm;@bottom-right{content:"Page " counter(page) " of " counter(pages);font:9pt Calibri,'Segoe UI';color:#666670}}@page:first{@bottom-right{content:none}}
+body{font:10.5pt/1.5 Calibri,'Segoe UI','Nirmala UI',sans-serif}h1,h2,h3{color:#3b1f6b;break-after:avoid}h2{font-size:17pt;margin:1.5em 0 .4em}h3{font-size:13pt;margin:1.1em 0 .3em}p,li{orphans:3;widows:3}
+a{color:#5b2fb5;overflow-wrap:anywhere}th{background:#eee9f7}td,th{font-size:9.5pt;vertical-align:top}
+.cover{height:235mm;display:flex;flex-direction:column;justify-content:center;break-after:page}.cover .tag{color:#8b5cf6;font-weight:700;letter-spacing:.08em}.cover h1{font-size:30pt;line-height:1.15;margin:.3em 0}.cover .sub{font-size:14pt}.cover .by{color:#666670;margin-top:2em}
+.contents{break-after:page}.contents a{display:block;text-decoration:none;color:#1b1b22;padding:5px 0;border-bottom:1px solid #e6e0f2}"""
+RESUME_CSS = """@page{size:A4;margin:15mm 17mm}body{font:10.5pt/1.35 Calibri,'Segoe UI',sans-serif}h1{color:#3b1f6b;font-size:20pt;margin:0 0 .1em}h2{color:#3b1f6b;font-size:12pt;border-bottom:1px solid #3b1f6b;margin:.9em 0 .3em}h3{font-size:11pt;margin:.5em 0 .1em}
+p{margin:.2em 0}ul{margin:.2em 0;padding-left:1.3em}a{color:#1b1b22;text-decoration:none}"""
+
+
+def to_html(content: str, cover: dict | None = None) -> str:
+    if cover:
+        page = to_html(content)
+        if cover.get("resume"):
+            return page.replace("</style>", RESUME_CSS + "</style>", 1)
+        names, n = [], 0
+
+        def anchor(m):
+            nonlocal n
+            n += 1
+            names.append((n, m[1]))
+            return f'<h2 id="s{n}">{m[1]}</h2>'
+        head, _, body = page.partition("</style>")
+        body = re.sub(r"<h2>(.*?)</h2>", anchor, body)
+        body = re.sub(r'(?<![">\w/=])(https?://[^\s<]+[^\s<.,;])', r'<a href="\1">\1</a>', body)
+        title = html.escape(cover["title"])
+        return (f"{head}{REPORT_CSS}</style><title>{title}</title><div class=cover><div class=tag>RESEARCH REPORT</div><h1>{title}</h1><div class=sub>{html.escape(cover.get('subtitle', ''))}</div>"
+                f"<div class=by>Prepared by Shadow, {html.escape(cover.get('date', ''))}</div></div><div class=contents><h2>Contents</h2>" + "".join(f'<a href="#s{i}">{t}</a>' for i, t in names) + f"</div>{body}")
+
     def inline(text: str) -> str:
         text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", html.escape(text))
         text = re.sub(r"(?<![\w*])\*(\S(?:[^*]*\S)?)\*(?![\w*])", r"<i>\1</i>", LINK.sub(r'<a href="\2">\1</a>', text))
@@ -217,19 +401,20 @@ def to_html(content: str) -> str:
             "td,th{border:1px solid #bbb;padding:4px 8px;text-align:left}th{background:#eee9f7}tr{break-inside:avoid}pre{background:#f4f4f6;padding:8px;white-space:pre-wrap}</style>" + "".join(out))
 
 
-async def _pdf(content: str, path: Path, settings) -> None:
+async def _pdf(content: str, path: Path, settings, cover: dict | None = None) -> None:
     from .browser import program
     from .tools_pc import run_process
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         page = Path(folder) / "page.html"
-        page.write_text(to_html(content), "utf-8")
+        page.write_text(to_html(content, cover), "utf-8")
         await run_process([program(settings)[1], "--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", "--no-pdf-header-footer", f"--user-data-dir={folder}\\profile",
                            f"--print-to-pdf={path}", page.as_uri()], timeout=60)
     if not path.exists():
         raise RuntimeError("the PDF could not be made")
 
 
-async def create(settings, name: str, kind: str, content: str) -> Path:
+async def create(settings, name: str, kind: str, content: str, cover: dict | None = None) -> Path:
+    """cover: title, subtitle and date of a report, or {"resume": True}."""
     import asyncio
     if kind not in FORMATS:
         raise ValueError(f"I can make {', '.join(FORMATS)}")
@@ -243,9 +428,9 @@ async def create(settings, name: str, kind: str, content: str) -> Path:
     if path.exists():  # never replaces anything
         path = folder / f"{stem} {time.strftime('%Y-%m-%d %H%M%S')}.{kind}"
     if kind == "pdf":
-        await _pdf(content, path, settings)
+        await _pdf(content, path, settings, cover)
     elif kind in ("docx", "xlsx", "pptx"):
-        await asyncio.to_thread({"docx": _docx, "xlsx": _xlsx, "pptx": _pptx}[kind], content, path)
+        await asyncio.to_thread({"docx": _docx, "xlsx": _xlsx, "pptx": _pptx}[kind], content, path, *([cover] if cover and kind == "docx" else []))
     elif kind == "csv":
         with path.open("w", encoding="utf-8-sig", newline="") as handle:
             csv.writer(handle).writerows([bare(c) for c in row] for row in _rows(content)[0][1])

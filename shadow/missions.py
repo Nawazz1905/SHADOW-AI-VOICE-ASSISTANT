@@ -1,5 +1,5 @@
 """Mission mode: one big goal, researched while the owner sleeps. ChatGPT and Gemini in the owner's own browser and web search do the
-digging; SHADOW's own free models only split the goal and write the report. Nothing is sent, bought or posted anywhere."""
+digging; SHADOW's own free models plan the report and write it, and every fact keeps its source. Nothing is sent, bought or posted anywhere."""
 from __future__ import annotations
 
 import asyncio
@@ -9,10 +9,9 @@ import logging
 import re
 import time
 
-from . import documents, tools_web
+from . import report
 from .actions import Tool
 from .gateway import NoProvider
-from .security import wrap_untrusted
 
 log = logging.getLogger("shadow.missions")
 _CALL = r"\W*(?:(?:hey |ok(?:ay)? )?shadow\W+)?(?:(?:please|pls|can you|could you|now)\s+)*"
@@ -22,10 +21,9 @@ NOW = re.compile(rf"(?i){_CALL}(?:start|begin|do|run) (?:the |my )?mission (?:ri
 STATUS = re.compile(rf"(?i){_CALL}(?:how(?:'?s| is) (?:the |my )?mission(?: going)?|mission (?:status|progress|update)|what about (?:the |my )?mission)\W*")
 STOP = re.compile(rf"(?i){_CALL}(?:stop|cancel|end|abort) (?:the |my )?mission(?: mode)?\W*")
 REPORT = re.compile(rf"(?i){_CALL}(?:(?:show|send|give|open|where is)(?: me)? )?(?:the |my )?mission report\W*")
-PLAN = ("Split this goal into 5 research questions that together prepare it completely: facts, options, costs or dates, a plan, and ready-made drafts. Each question must make sense on its own to somebody who does not know the goal. "
-        "Answer only with a JSON list of 5 strings.\n\nGoal: {goal}")
-WRITE = ("Write the finished report for this goal, in plain English, as Markdown.\nGoal: {goal}\n\nUse only the research below. Where sources disagree or something is unproven, say so. Never invent a fact, price, date or link.\n"
-         "Sections: # a short title, ## In short (5 lines at most), ## What I found, ## Ready to use (drafts, lists or a timetable, if the goal needs them), ## Your next steps (everything that needs the owner's yes or their own hands), ## Sources (links that appear below).\n\n{found}")
+# When no model can plan: a report always needs these.
+PLAIN = (("Background and present situation", "What are the most important facts today about this", "overview latest"), ("The main options", "What are the best options, with what each costs, for this", "best options cost"),
+         ("Risks and common mistakes", "What goes wrong and which mistakes do people make with this", "mistakes problems"), ("How to do it", "What are the steps, one after another, for this", "step by step guide"))
 SITES = {"chatgpt": "ChatGPT", "gemini": "Gemini"}
 
 
@@ -56,7 +54,7 @@ class Missions:
         self.tick()
         when = "I'm starting now" if night else "I start at 11:30 PM, or say start the mission now"
         return (f"Mission accepted 🫡 {when}. I use ChatGPT, Gemini and Google in your browser, so keep the laptop open, unlocked and plugged in. "
-                f"{'The report comes to your Telegram ' + ('as soon as it is done' if at_once else 'in the morning')}. I only research and prepare: nothing gets sent, bought or posted.")
+                f"{'The report comes to your Telegram ' + ('as soon as it is done' if at_once else 'in the morning')}. I only research and prepare: nothing gets sent, bought or posted. You get a proper report with sources, as Word and PDF.")
 
     def status(self) -> str:
         s = self.state
@@ -102,7 +100,7 @@ class Missions:
             bad = self.state.get("bad", {})
             if bad.get(app, 0) >= 2:
                 continue
-            for _ in range(40):  # never into the owner's own typing; up to 20 minutes
+            for _ in range(40 if self.state.get("morning") else 3):  # never into the owner's own typing; at night up to 20 minutes, otherwise the web alone has to do
                 if not self._taken():
                     break
                 await asyncio.sleep(30)
@@ -121,26 +119,11 @@ class Missions:
             self._set(bad={**bad, app: bad.get(app, 0) + 1}, why=f"{SITES[app]}: {why}")
         return "", ""
 
-    async def _web(self, question: str) -> str:
-        try:
-            rows = await tools_web.search(question[:300])
-        except Exception as exc:
-            log.warning("mission search: %s", type(exc).__name__)
-            return ""
-        out = [f"{r.get('title', '')} ({r.get('href', '')}): {r.get('body', '')}" for r in rows[:6]]
-        for r in rows[:2]:
-            try:
-                kind, html = await asyncio.wait_for(tools_web.fetch(r["href"]), 25)
-                out.append(f"From {r['href']}: {tools_web.page_text(html)[:1500]}")
-            except Exception:
-                continue
-        return "\n".join(out)
-
     async def _own(self, prompt: str, tokens: int) -> str:
         for wait in (0, 90, 300):  # the free limits come back within minutes
             await asyncio.sleep(wait)
             try:
-                return (await self.core.gateway.chat([{"role": "user", "content": prompt}], agent="research", purpose="chat", private=True, max_tokens=tokens))["content"].strip()
+                return (await self.core.gateway.chat([{"role": "user", "content": prompt}], agent="research", purpose="agent", private=True, max_tokens=tokens))["content"].strip()
             except NoProvider as exc:
                 log.warning("mission: %s", exc.reason)
         return ""
@@ -151,31 +134,53 @@ class Missions:
             if not self.core.awake.until:
                 await self.core.awake.begin(10 * 60)
                 self._set(awake=True)
+            goal = s["goal"]
             if not s.get("plan"):
-                found = re.search(r"(?s)\[.*\]", await self._own(PLAN.format(goal=s["goal"]), 700))
-                try:
-                    plan = [str(q).strip()[:400] for q in json.loads(found[0]) if str(q).strip()][:6] if found else []
-                except ValueError:
-                    plan = []
-                g = s["goal"]
-                s = self._set(plan=plan if len(plan) >= 3 else [f"What are the most important facts to know for this goal: {g}", f"What are the best options, with costs and dates, for this goal: {g}", f"What mistakes do people make with this goal: {g}", f"Give a step by step plan for this goal: {g}", f"Write the drafts, lists or templates needed for this goal: {g}"])
-            for i, question in enumerate(s["plan"]):
+                got = await report.asked(self._own, report.PLAN.format(goal=goal, today=f"{self.now():%d %B %Y}"), 3500, "sections")
+                plan = [{"heading": str(p["heading"])[:80], "question": str(p["question"])[:400], "search": [str(q)[:120] for q in p.get("search") or [] if q][:3] or [str(p["question"])[:200]]}
+                        for p in (got.get("sections") if isinstance(got.get("sections"), list) else []) if isinstance(p, dict) and p.get("heading") and p.get("question")][:7]
+                s = self._set(plan=plan if len(plan) >= 3 else [{"heading": h, "question": f"{q}: {goal}", "search": [f"{goal[:110]} {w}".strip()]} for h, q, w in PLAIN], title=" ".join(str(got.get("title") or "").split())[:110] or (goal if len(goal) < 80 else goal[:80].rsplit(" ", 1)[0]), sources=[])
+            for i, part in enumerate(s["plan"]):
                 if i < len(self.state["parts"]):
                     continue  # done before a restart
-                web = await self._web(question)
-                app, answer = await self._ask(question, list(SITES)[i % 2])
-                self._set(parts=[*self.state["parts"], {"q": question, "from": app, "answer": answer[:6000], "web": web[:4000]}])
+                seen = {x["url"] or x["title"]: x for x in self.state.get("sources", [])}
+                found = await report.gather(part["search"], seen)
+                if len(found) < 2:  # the search gave nothing or was asked too often: other words, a little later
+                    await asyncio.sleep(8)
+                    found += [x for x in await report.gather([part["question"][:120], f"{part['heading']} {goal[:80]}"], seen) if x not in found]
+                if not found:
+                    found = [x for x in self.state.get("sources", []) if x["url"]][:7]  # what the report has already often answers it
+                app, answer = await self._ask(part["question"], list(SITES)[i % 2])
+                if answer:
+                    found = [*found, {"title": f"{SITES[app]}, answer of {self.now():%d %B %Y} to: {part['question'][:90]}", "url": "", "text": answer[:3300]}]
+                sources = list(self.state.get("sources", []))
+                for x in found:
+                    if "n" not in x:
+                        x["n"] = len(sources) + 1
+                        sources.append(x)
+                others = "; ".join(p["heading"] for p in s["plan"] if p is not part)
+                text = await report.section(self._own, goal, part, found, others)
+                if more := await report.gaps(self._own, goal, part, text):  # one more round for prices, dates and names that are still missing
+                    seen = {x["url"] or x["title"]: x for x in sources}
+                    extra = [x for x in await report.gather(more, seen) if x not in found]
+                    for x in extra:
+                        if "n" not in x:
+                            x["n"] = len(sources) + 1
+                            sources.append(x)
+                    if extra:
+                        text = await report.section(self._own, goal, part, [*found, *extra], others)
+                self._set(sources=sources, parts=[*self.state["parts"], {"heading": part["heading"], "text": text, "from": app}])
             s = self.state
-            if not any(p["answer"] or p["web"] for p in s["parts"]):
+            if not s["sources"]:
                 raise RuntimeError(f"nothing could be found ({s.get('why') or 'no internet'})")
-            found = "\n\n".join(f"### {p['q']}\n" + (wrap_untrusted(SITES[p["from"]], p["answer"][:3500]) if p["answer"] else "") + ("\n" + wrap_untrusted("web search", p["web"][:1800]) if p["web"] else "") for p in s["parts"])
-            report = await self._own(WRITE.format(goal=s["goal"], found=found), 3500)
-            if len(report) < 200:  # no free model had room: the findings themselves are better than nothing
-                report = f"# {s['goal'][:80]}\n\nMy own free limits were used up, so these are the findings as they came in.\n\n" + "\n\n".join(f"## {p['q']}\n{p['answer'] or p['web']}" for p in s["parts"])
             by = [SITES[a] for a in SITES if any(p["from"] == a for p in s["parts"])]
-            report += f"\n\nResearched with {', '.join([*by, 'web search'])}. AI answers can be wrong, so check what matters before you act on it."
-            path = await documents.create(self.core.settings, "Mission " + re.sub(r"[^\w ]", "", s["goal"])[:50].strip(), "docx", report)
-            self._set(status="done", ended=time.time(), path=str(path), report=report[:20000], by=by)
+            end = await report.close(self._own, goal, s["title"], s["parts"])
+            text = report.assemble(end, s["parts"], s["sources"], by)
+            paths = await report.files(self.core.settings, s["title"], end["subtitle"], text)
+            if not paths:
+                raise RuntimeError("the report is written, but neither the Word file nor the PDF could be made")
+            short = end["summary"] + ("\n\n" + "\n".join(f"- {report.CITE.sub('', f).replace(' .', '.')}" for f in end["findings"][:5]) if end["findings"] else "")
+            self._set(status="done", ended=time.time(), path=str(paths[0]), paths=[str(p) for p in paths], report=text[:60000], short=report.CITE.sub("", short), by=by, sources=[])
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -187,21 +192,21 @@ class Missions:
 
     def short(self) -> str:
         s = self.state
-        part = re.search(r"(?is)##\s*in short\s*\n(.+?)(?=\n##|\Z)", s.get("report", ""))
-        return (part[1] if part else s.get("report", "")).strip()[:1200]
+        return (s.get("short") or s.get("report", "")).strip()[:1800]
 
     async def hand_over(self) -> None:
         s = self.state
-        await self.core.notify(f"Mission done 🫡 {s['goal'][:120]}\n\n{self.short()}\n\nThe whole report is in your files: {s['path'].rsplit(chr(92), 1)[-1]}", True, tainted=True, brief=self.core.PLAIN)
+        await self.core.notify(f"Your research is done 🫡 {s.get('title') or s['goal'][:120]}\n\n{self.short()}\n\nThe whole report, with its sources, is in your SHADOW files folder as Word and PDF: {s['path'].rsplit(chr(92), 1)[-1]}", True, tainted=True, brief=self.core.PLAIN)
         await self.file()
 
     async def file(self) -> bool:
         from pathlib import Path
-        bot, path = self.core.telegram, Path(self.state.get("path", ""))
-        if getattr(bot, "state", "") != "connected" or not path.is_file():
+        bot, paths = self.core.telegram, [p for p in map(Path, self.state.get("paths") or [self.state.get("path", "")]) if p.is_file()]
+        if getattr(bot, "state", "") != "connected" or not paths:
             return False
         try:
-            await bot.deliver(path.name, path.read_bytes(), False, "Your mission report")
+            for path in paths:
+                await bot.deliver(path.name, path.read_bytes(), False, "Your research report")
             return True
         except Exception as exc:
             log.warning("the report file did not reach the phone: %s", type(exc).__name__)

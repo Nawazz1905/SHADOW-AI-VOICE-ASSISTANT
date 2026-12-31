@@ -50,6 +50,16 @@ def no_job_site_is_asked(monkeypatch):
     async def offline(self, web, url, params):
         raise OSError("no internet in tests")
     monkeypatch.setattr(jobs.Radar, "_json", offline)
+    from shadow import boards
+
+    async def none(asked):
+        return []
+
+    async def unknown(url):
+        return None
+    monkeypatch.real_boards = (boards.found, boards.still_open)
+    monkeypatch.setattr(boards, "found", none)
+    monkeypatch.setattr(boards, "still_open", unknown)
 
 
 @pytest.fixture(autouse=True)
